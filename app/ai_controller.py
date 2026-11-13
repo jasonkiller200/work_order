@@ -727,12 +727,16 @@ def _render_deterministic_order_card(spec_res: dict, user_message: str, lang: st
                    specs='規格明細', spec_cols=['特性說明', '特性值', '值說明'],
                    sh='工單缺料料號', sh_cols=['物料', '物料說明', '缺料總量', '需求行數', '最早需求日'],
                    none='無缺料', src='資料來源：SAP 系統快取（15 分鐘更新）＋ MES 看板（60 秒更新）',
-                   filtered='（依提問關鍵字篩選；此單共 {n} 項規格特性）', head='（共 {n} 項，僅列前 15 項）'),
+                   filtered='（依提問關鍵字篩選；此單共 {n} 項規格特性）', head='（共 {n} 項，僅列前 15 項）',
+                   semi_corr='對應半品工單', semi_corr_cols=['半品工單', '品名', '機型', '成品出貨日'],
+                   fin_corr='對應成品工單', fin_corr_cols=['對應成品', '機型', '成品出貨日']),
         'en': dict(title='Verified System Data', basic='Order Basic Info', mes='MES Production Status', mes_str='MES Status',
                    specs='Specifications', spec_cols=['Spec', 'Value', 'Note'],
                    sh='Shortage Parts', sh_cols=['Material', 'Description', 'Short Qty', 'Req. Lines', 'Earliest Date'],
                    none='No shortage', src='Source: SAP cache (15-min refresh) + MES board (60-sec refresh)',
-                   filtered='(filtered by question keywords; this order has {n} specs in total)', head='({n} in total, first 15 shown)'),
+                   filtered='(filtered by question keywords; this order has {n} specs in total)', head='({n} in total, first 15 shown)',
+                   semi_corr='Corresponding Semi-finished WOs', semi_corr_cols=['Semi WO', 'Item', 'Model', 'Ship Date'],
+                   fin_corr='Corresponding Finished WO', fin_corr_cols=['Finished WO', 'Model', 'Ship Date']),
     }['en' if is_en else 'zh']
 
     parts = []
@@ -741,6 +745,19 @@ def _render_deterministic_order_card(spec_res: dict, user_message: str, lang: st
     rows = [[k, v] for k, v in basic.items() if str(v or '').strip()]
     if rows:
         parts.append(f'**{T["basic"]}**\n' + _md_table(['項目' if not is_en else 'Item', '值' if not is_en else 'Value'], rows))
+    # 1.5 對應工單（半品總表）
+    corr_semi = spec_res.get('對應半品工單')
+    if isinstance(corr_semi, list) and corr_semi:
+        crows = [[x.get('半品工單', ''), x.get('品名', ''), x.get('機型', ''), x.get('成品出貨日', '')] for x in corr_semi]
+        parts.append(f'**{T["semi_corr"]}**\n' + _md_table(T['semi_corr_cols'], crows))
+    elif isinstance(corr_semi, str) and corr_semi.strip():
+        parts.append(f'**{T["semi_corr"]}**：{_md_escape_cell(corr_semi)}')
+    corr_fin = spec_res.get('對應成品工單')
+    if isinstance(corr_fin, dict):
+        frows = [[corr_fin.get('對應成品', ''), corr_fin.get('機型', ''), corr_fin.get('成品出貨日', '')]]
+        parts.append(f'**{T["fin_corr"]}**\n' + _md_table(T['fin_corr_cols'], frows))
+    elif isinstance(corr_fin, str) and corr_fin.strip():
+        parts.append(f'**{T["fin_corr"]}**：{_md_escape_cell(corr_fin)}')
     # 2. MES 狀態
     mes = spec_res.get('MES生產追蹤狀態')
     if isinstance(mes, dict):
@@ -894,6 +911,45 @@ def _aggregate_shortage_by_material(order_mats: list) -> list:
     return out
 
 
+def _get_semi_finished_correspondence(oid: str):
+    """半品總表（與工單統計頁同源，5 分鐘快取）：成品工單號碼 ↔ 半品工單號碼對應。
+
+    1 開頭（成品）-> list [{'半品工單','品名','機型','成品出貨日'}, ...]（可能為空 list）
+    2/6 開頭（半品）-> dict {'對應成品','機型','成品出貨日'}；不在半品總表回 None
+    載入失敗 -> 警示字串（truthy）
+    """
+    try:
+        from app.services.work_order_stats_service import WorkOrderStatsService
+        semi_map = WorkOrderStatsService._load_semi_finished_table() or {}
+    except Exception as e:
+        app_logger.warning(f'半品總表對應載入失敗: {e}')
+        return '⚠️ 半品總表載入失敗，無法查詢對應'
+
+    if oid.startswith('1'):
+        rows = [
+            {
+                '半品工單': sid,
+                '品名': info.get('品名', ''),
+                '機型': info.get('機型', ''),
+                '成品出貨日': info.get('成品出貨日', ''),
+            }
+            for sid, info in semi_map.items()
+            if info.get('對應成品') == oid
+        ]
+        rows.sort(key=lambda r: r['半品工單'])
+        return rows
+    if oid.startswith('2') or oid.startswith('6'):
+        info = semi_map.get(oid)
+        if not info:
+            return None
+        return {
+            '對應成品': info.get('對應成品', ''),
+            '機型': info.get('機型', ''),
+            '成品出貨日': info.get('成品出貨日', ''),
+        }
+    return None
+
+
 def tool_get_order_specs(order_id: str) -> dict:
     """
     5. 單筆訂單規格查詢（直接讀取記憶體 specs_map 與 order_summary_map，零磁碟 I/O）
@@ -939,7 +995,12 @@ def tool_get_order_specs(order_id: str) -> dict:
             break
 
     if not raw_specs and not summary_info and not order_mats and not mes_info:
-        return {'error': f'在目前快取與 MES 看板中找不到工單 {oid} 的規格或工單資料'}
+        err = {'error': f'在目前快取與 MES 看板中找不到工單 {oid} 的規格或工單資料'}
+        # 半品工單（2/6 開頭）通常無規格/看板資料，對應成品仍從半品總表查到
+        if oid.startswith('2') or oid.startswith('6'):
+            corr = _get_semi_finished_correspondence(oid)
+            err['對應成品工單'] = corr if corr else '此半品工單不在半品總表（可能為預備用料），查無對應成品'
+        return err
 
     formatted_specs = [
         {
@@ -954,7 +1015,7 @@ def tool_get_order_specs(order_id: str) -> dict:
     # 缺料需求行按料號聚合（與工單總表「缺料筆數」口徑一致：同料號多行需求只算 1 筆）
     shortage_mats = _aggregate_shortage_by_material(order_mats)
 
-    return {
+    result = {
         '工單號碼': oid,
         '工單基本資訊': {
             '客戶名稱': summary_info.get('下單客戶名稱') or (mes_info or {}).get('客戶', ''),
@@ -974,6 +1035,14 @@ def tool_get_order_specs(order_id: str) -> dict:
         '缺料統計口徑': '按料號去重（與工單總表「缺料筆數」一致；同料號多行需求只算 1 筆）',
         '工單缺料料號明細': shortage_mats,
     }
+
+    # 對應工單（半品總表，與工單統計頁同源；5 分鐘快取）
+    corr = _get_semi_finished_correspondence(oid)
+    if oid.startswith('1'):
+        result['對應半品工單'] = corr if corr else '半品總表目前未記錄此成品工單的對應半品工單'
+    elif oid.startswith('2') or oid.startswith('6'):
+        result['對應成品工單'] = corr if corr else '此半品工單不在半品總表（可能為預備用料），查無對應成品'
+    return result
 
 
 def tool_search_orders_by_spec(spec_keyword: str, value_keyword: str = None, exclude: bool = False) -> dict:
@@ -1271,7 +1340,7 @@ OPENAI_TOOLS_SCHEMA = [
         'type': 'function',
         'function': {
             'name': 'get_order_specs',
-            'description': '依9碼工單號碼查詢該工單的完整訂單規格（特性說明、特性值、值說明）、MES生產追蹤狀態（製程、位置、異況）、客戶、機型、出貨日與該工單缺料項目。',
+            'description': '依9碼工單號碼查詢該工單的完整訂單規格（特性說明、特性值、值說明）、MES生產追蹤狀態（製程、位置、異況）、客戶、機型、出貨日、該工單缺料項目，以及對應半品工單（成品工單）/對應成品工單（半品工單）。',
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -1380,7 +1449,7 @@ BASE_SYSTEM_PROMPT_ZH = """你是哈特佛（Hartford / 協鴻工業）「生產
 4. **工單號必須以「本句問題」為準（防串單）**：若使用者當前的問題**明確寫出 9 碼工單號**，工具呼叫的工單號**一律使用本句的工單號**——即使上一題提問非常相似（例如剛問完 `100003884`，使用者接著問 `100003562`），也**絕對不得沿用上一輪的工單號或其回傳資料**，必須以新工單號重新查詢。只有當本句**沒有**工單號、屬於追問（如「那目前生產進度？」「前製程到哪？」）時，才銜接上下文最近討論的工單號查詢。
 5. 延遲定義：`預計到貨日 (expected_date) − 第一筆開始缺料的需求日 (demand_date)`；若無交期且有缺料則標示為「無交期」。
 6. 工具選用指引：
-   - 詢問某張 9 碼工單（如 `100003884`）的規格、主軸、控制器、CTS 或該單狀態 → 呼叫 `get_order_specs`。
+   - 詢問某張 9 碼工單（如 `100003884`）的規格、主軸、控制器、CTS、對應半品/成品工單，或該單狀態 → 呼叫 `get_order_specs`。
    - 詢問「哪些工單有/沒有某規格」（如「哪些單沒有 CTS」、「列出 7.5KW 主軸工單」）→ 呼叫 `search_orders_by_spec`（若問「沒有」請設 `exclude=true`）。
    - 詢問 **MES 生產管理看板**（如一廠/三廠工單、目前製程、標準製程、製程進度 Delay/On Time、異況、機台位置）→ 呼叫 `query_mes_orders`。
 """
@@ -1395,7 +1464,7 @@ Please strictly follow this **Zero Hallucination & Strict Grounding Policy**:
 4. **Order number must match the current question (anti cross-order confusion)**: If the current question explicitly contains a 9-digit work order number, the tool call MUST use THAT number from this question — even if the previous question was nearly identical (e.g., you just answered for `100003884` and the user now asks about `100003562`), you must NEVER reuse the previous turn's order number or its returned data; always re-query with the new number. Only when the current question has NO order number (a follow-up such as "What is its current production progress?"), carry the most recent order number from the conversation context.
 5. Delivery delay definition: `Expected Delivery Date − Earliest Shortage Demand Date`. If a shortage item has no expected delivery date, label it as "No Delivery Date".
 6. Tool Selection:
-   - Specific 9-digit work order (e.g., `100003884`) specs or status → call `get_order_specs`.
+   - Specific 9-digit work order (e.g., `100003884`) specs, corresponding semi-finished/finished work orders, or status → call `get_order_specs`.
    - Filtering work orders by spec (e.g., "Which orders don't have CTS?", "List all 7.5KW spindle orders") → call `search_orders_by_spec` (set `exclude=true` for negative queries).
    - **MES Production Management** (Plant 1 / Plant 3 work orders, standard process, current process, Delay/On Time progress, abnormal count, MES shortage, machine location) → call `query_mes_orders`.
 """
