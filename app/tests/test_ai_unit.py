@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..',
 
 from app import ai_controller as ac  # noqa: E402
 from app.services.work_order_stats_service import WorkOrderStatsService  # noqa: E402
+from app.ai import guards as _g, tools_order_mes as _tome, tools_procurement as _tp  # noqa: E402
 
 PASS = 0
 FAIL = 0
@@ -114,8 +115,15 @@ MES_PAYLOAD = {'rows': [
 
 
 def install_cache():
-    """把 tool 層的資料源換成合成 fixture（快取／MES／半品總表）。"""
+    """把 tool 層的資料源換成合成 fixture（快取／MES／半品總表）。
+
+    2026-11-13 模組化後各子模組持有自己的本地綁定，patch facade (ac) 不作用於
+    子模組內部呼叫——必須 patch 名稱被查閱的來源模組（斷言不變、僅 patch 目標移動）。
+    """
+    for _m in (_tp, _tome):
+        _m._get_cache_or_snapshot = lambda: CACHE
     ac._get_cache_or_snapshot = lambda: CACHE
+    _tome._fetch_mes_orders_cached = lambda ttl_sec=60: MES_PAYLOAD
     ac._fetch_mes_orders_cached = lambda ttl_sec=60: MES_PAYLOAD
     WorkOrderStatsService._load_semi_finished_table = classmethod(lambda cls: SEMI_TABLE)
 
@@ -206,14 +214,14 @@ check('D5 無 order_id 參數 → 不覆寫', ac._apply_pre_query_pinning('get_o
 
 # ---------------------------------------------------------------------------
 print('E. 預查 _pre_query_order')
-_orig_specs = ac.tool_get_order_specs
-ac.tool_get_order_specs = lambda order_id: {'工單號碼': order_id}
+_orig_specs = _g.tool_get_order_specs
+_g.tool_get_order_specs = lambda order_id: {'工單號碼': order_id}
 e1 = ac._pre_query_order('100003884 規格')
 check('E1 單一工單號 → 回 (單號, 結果)', e1 == ('100003884', {'工單號碼': '100003884'}))
 check('E2 多單比較題 → (None, None)', ac._pre_query_order('100003884 和 100003562 比較') == (None, None))
-ac.tool_get_order_specs = lambda order_id: 1 / 0
+_g.tool_get_order_specs = lambda order_id: 1 / 0
 check('E3 查詢異常 → (None, None)（不炸）', ac._pre_query_order('100003884 規格') == (None, None))
-ac.tool_get_order_specs = _orig_specs
+_g.tool_get_order_specs = _orig_specs
 
 # ---------------------------------------------------------------------------
 print('F. 決定性數據卡')
