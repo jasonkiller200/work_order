@@ -229,8 +229,8 @@ check('F1 md cell 轉義 |', ac._md_escape_cell('a|b') == 'a\\|b')
 check('F2 md cell 換行→<br>、None→空', ac._md_escape_cell('x\ny') == 'x<br>y' and ac._md_escape_cell(None) == '')
 f3 = ac._md_table(['A', 'B'], [[1, 2]]).split('\n')
 check('F3 md 表格結構', len(f3) == 3 and f3[0] == '| A | B |' and f3[2] == '| 1 | 2 |')
-f4 = ac._render_deterministic_order_card(SPEC_RES, '100003884 規格', 'zh')
-check('F4 工單卡含基本/MES/規格/缺料四段', all(k in f4 for k in ('工單基本資訊', 'MES 生產追蹤狀態', '規格明細', '工單缺料料號')))
+f4 = ac._render_deterministic_order_card(SPEC_RES, '100003884', 'zh')
+check('F4 裸單號→工單卡含基本/MES/規格/缺料四段', all(k in f4 for k in ('工單基本資訊', 'MES 生產追蹤狀態', '規格明細', '工單缺料料號')))
 f5 = ac._render_deterministic_order_card(SPEC_RES, '100003884 有CTS嗎', 'zh')
 check('F5 提問關鍵字命中項置頂（僅列 CTS）', 'CTS 中心出水' in f5 and '依提問關鍵字篩選' in f5 and '主軸功率' not in f5)
 specs20 = [{'特性說明': f'特性{i:02d}', '特性值': f'V{i}', '值說明': ''} for i in range(1, 21)]
@@ -239,8 +239,11 @@ check('F6 >15 項規格 → 僅列前 15', '僅列前 15 項' in f6 and '特性2
 f7 = ac._render_deterministic_order_card({'工單號碼': '100003884', '規格明細': [], '工單缺料料號明細': []}, 'x', 'zh')
 check('F7 無缺料 → 無缺料', '無缺料' in f7)
 check('F8 空工單號 → 空字串', ac._render_deterministic_order_card({'工單號碼': ''}, 'x') == '')
-f9 = ac._render_deterministic_order_card(SPEC_RES, '100003884 specs', 'en')
-check('F9 英文版', 'Verified System Data' in f9 and 'Order Basic Info' in f9)
+f9 = ac._render_deterministic_order_card(SPEC_RES, '100003884', 'en')
+f9_specs = ac._render_deterministic_order_card(SPEC_RES, '100003884 specs', 'en')
+check('F9 英文版（裸單號全量／specs 只含規格）',
+      'Verified System Data' in f9 and 'Order Basic Info' in f9
+      and 'Specifications' in f9_specs and 'Order Basic Info' not in f9_specs)
 f10 = ac._render_deterministic_mes_card(MES_RES, 'MES 全廠', 'zh')
 check('F10 MES 卡含統計+明細+同步時間', all(k in f10 for k in ('MES 全廠統計', '100003884', '2026-11-13 12:00:00')))
 f11 = ac._render_deterministic_mes_card({'符合條件工單總筆數': 0, 'MES工單明細': []}, 'x', 'zh')
@@ -253,6 +256,37 @@ f12 = ac._deterministic_cards_text([
 ], '100003884 MES', 'zh')
 check('F12 cards_text 兩卡＋跳過 error/未知 tool', '工單 100003884' in f12 and 'MES 生產看板' in f12 and f12.count('###') == 2)
 check('F13 空 evidence → 空字串', ac._deterministic_cards_text([], 'x') == '')
+f14 = ac._render_deterministic_order_card(SPEC_RES, '100003884 有沒有 CTS', 'zh')
+check('F14 提問 CTS → 只含規格區塊',
+      '規格明細' in f14 and all(k not in f14 for k in ('工單基本資訊', 'MES 生產追蹤狀態', '工單缺料料號')))
+f15 = ac._render_deterministic_order_card(SPEC_RES, '100003884 缺什麼料', 'zh')
+check('F15 提問缺料 → 只含缺料區塊',
+      '工單缺料料號' in f15 and all(k not in f15 for k in ('工單基本資訊', 'MES 生產追蹤狀態', '規格明細')))
+f16 = ac._render_deterministic_order_card(SPEC_RES, '100003884 目前製程', 'zh')
+check('F16 提問目前製程 → 只含 MES 區塊',
+      'MES 生產追蹤狀態' in f16 and all(k not in f16 for k in ('工單基本資訊', '規格明細', '工單缺料料號')))
+f17 = ac._render_deterministic_order_card(SPEC_RES, '100003884 客戶是誰', 'zh')
+check('F17 提問客戶 → 只含基本資訊',
+      '工單基本資訊' in f17 and all(k not in f17 for k in ('MES 生產追蹤狀態', '規格明細', '工單缺料料號')))
+_spec_with_corr = {
+    **SPEC_RES,
+    '對應半品工單': [{'半品工單': '200001111', '品名': '半品A', '機型': 'MVP-10', '成品出貨日': '2026-12-21'}],
+}
+f18 = ac._render_deterministic_order_card(_spec_with_corr, '100003884 對應半品', 'zh')
+check('F18 對應工單 gate（有對應資料→只含對應區塊）',
+      '對應半品工單' in f18 and all(k not in f18 for k in ('工單基本資訊', 'MES 生產追蹤狀態', '規格明細', '工單缺料料號')))
+f19 = ac._render_deterministic_order_card(SPEC_RES, '100003884 對應半品', 'zh')
+check('F19 對應工單 gate（無對應資料→fallback 全量卡）',
+      all(k in f19 for k in ('工單基本資訊', 'MES 生產追蹤狀態', '規格明細', '工單缺料料號')))
+f20a = ac._render_deterministic_order_card(SPEC_RES, '100003884 噴漆', 'zh')
+f20b = ac._render_deterministic_order_card(SPEC_RES, '100003884 客戶跟缺料', 'zh')
+check('F20 重複詞歸 MES 勿雙掛＆多區塊並存',
+      'MES 生產追蹤狀態' in f20a and '規格明細' not in f20a
+      and '工單基本資訊' in f20b and '工單缺料料號' in f20b
+      and 'MES 生產追蹤狀態' not in f20b and '規格明細' not in f20b)
+f21 = ac._render_deterministic_mes_card(MES_RES, '100003884 進度', 'zh')
+check('F21 MES 卡含單號 → 略過全廠統計保留明細',
+      'MES 全廠統計' not in f21 and 'MES 工單明細' in f21 and '100003884' in f21)
 
 # ---------------------------------------------------------------------------
 print('G. Prompt 與雙語')

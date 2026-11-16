@@ -4,6 +4,52 @@
 工單/MES 數據卡渲染與 markdown 表格 helper（零 LLM 直出）。
 """
 from app.ai.config import *  # noqa: F401,F403
+from app.ai.prompts import BILINGUAL_SYNONYMS
+
+_MES_GATE_WORDS = (
+    '製程', '進度', '異況', '位置', '機台', 'MES', 'Delay', '目前', '現在',
+    'process', 'abnormal', 'location', '一廠', '三廠', '噴漆', '品管',
+)
+_MES_GATE_SET_UPPER = {w.upper() for w in _MES_GATE_WORDS}
+
+# 規格類關鍵字：基礎詞 + BILINGUAL_SYNONYMS（排除廠區條目與已歸屬 MES 類的重複詞）
+_SPEC_SYNONYM_WORDS = tuple(
+    w
+    for k, syns in BILINGUAL_SYNONYMS.items()
+    if k not in ('PLANT 1', 'PLANT 3')
+    for w in syns
+    if w.upper() not in _MES_GATE_SET_UPPER
+)
+
+_ORDER_SECTION_KEYWORDS = {
+    'specs': ('規格', '特性', 'spec') + _SPEC_SYNONYM_WORDS,
+    'shortage': ('缺料', '欠料', '缺什麼', '料到', 'shortage'),
+    'mes': _MES_GATE_WORDS,
+    'corr': ('對應', '半品', '成品'),
+    'basic': ('客戶', '訂單', '機型', '出貨', '廠別', '外包', '生產', 'customer', 'ship', 'model'),
+}
+_ALL_ORDER_SECTIONS = frozenset(_ORDER_SECTION_KEYWORDS.keys())
+_ORDER_ID_RE = re.compile(r'(?<![0-9A-Za-z])[126]\d{8}(?!\d)')
+
+
+def _match_order_keyword(text: str, text_upper: str, kw: str) -> bool:
+    """區分中英文詞彙比對：中文用 substring，英文短詞用非英字邊界、長詞用前邊界避免誤判。"""
+    if kw.isascii():
+        u = kw.upper()
+        pattern = rf'(?<![A-Za-z]){re.escape(u)}(?![A-Za-z])' if len(u) <= 3 else rf'(?<![A-Za-z]){re.escape(u)}'
+        return bool(re.search(pattern, text_upper))
+    return kw in text
+
+
+def _detect_order_sections(user_message: str) -> frozenset[str]:
+    """依提問關鍵字決定要渲染的工單卡區塊；未命中任何區塊時回傳全部區塊。"""
+    text = str(user_message or '')
+    text_upper = text.upper()
+    matched = frozenset(
+        sec for sec, kws in _ORDER_SECTION_KEYWORDS.items()
+        if any(_match_order_keyword(text, text_upper, kw) for kw in kws)
+    )
+    return matched if matched else _ALL_ORDER_SECTIONS
 
 
 def _md_escape_cell(value) -> str:
@@ -45,52 +91,65 @@ def _render_deterministic_order_card(spec_res: dict, user_message: str, lang: st
                    fin_corr='Corresponding Finished WO', fin_corr_cols=['Finished WO', 'Model', 'Ship Date']),
     }['en' if is_en else 'zh']
 
-    parts = []
-    # 1. 基本資訊
-    basic = spec_res.get('工單基本資訊') or {}
-    rows = [[k, v] for k, v in basic.items() if str(v or '').strip()]
-    if rows:
-        parts.append(f'**{T["basic"]}**\n' + _md_table(['項目' if not is_en else 'Item', '值' if not is_en else 'Value'], rows))
-    # 1.5 對應工單（半品總表）
-    corr_semi = spec_res.get('對應半品工單')
-    if isinstance(corr_semi, list) and corr_semi:
-        crows = [[x.get('半品工單', ''), x.get('品名', ''), x.get('機型', ''), x.get('成品出貨日', '')] for x in corr_semi]
-        parts.append(f'**{T["semi_corr"]}**\n' + _md_table(T['semi_corr_cols'], crows))
-    elif isinstance(corr_semi, str) and corr_semi.strip():
-        parts.append(f'**{T["semi_corr"]}**：{_md_escape_cell(corr_semi)}')
-    corr_fin = spec_res.get('對應成品工單')
-    if isinstance(corr_fin, dict):
-        frows = [[corr_fin.get('對應成品', ''), corr_fin.get('機型', ''), corr_fin.get('成品出貨日', '')]]
-        parts.append(f'**{T["fin_corr"]}**\n' + _md_table(T['fin_corr_cols'], frows))
-    elif isinstance(corr_fin, str) and corr_fin.strip():
-        parts.append(f'**{T["fin_corr"]}**：{_md_escape_cell(corr_fin)}')
-    # 2. MES 狀態
-    mes = spec_res.get('MES生產追蹤狀態')
-    if isinstance(mes, dict):
-        mrows = [[k, v] for k, v in mes.items() if str(v or '').strip()]
-        if mrows:
-            parts.append(f'**{T["mes"]}**\n' + _md_table(['項目' if not is_en else 'Item', '值' if not is_en else 'Value'], mrows))
-    elif str(mes or '').strip():
-        parts.append(f'**{T["mes_str"]}**：{_md_escape_cell(mes)}')
-    # 3. 規格明細（提問關鍵字命中的項置頂；未命中列前 15）
-    specs = spec_res.get('規格明細') or []
-    if specs:
-        q_toks = re.findall(r'[A-Za-z0-9]{3,}|[\u4e00-\u9fff]{2,}', str(user_message or '').upper())
-        matched = [s for s in specs
-                   if any(t in f"{s.get('特性說明', '')}{s.get('特性值', '')}{s.get('值說明', '')}".upper() for t in q_toks)]
-        if matched and len(matched) < len(specs):
-            shown, note = matched, T['filtered'].format(n=len(specs))
-        else:
-            shown, note = specs[:15], (T['head'].format(n=len(specs)) if len(specs) > 15 else '')
-        srows = [[s.get('特性說明', ''), s.get('特性值', ''), s.get('值說明', '')] for s in shown]
-        parts.append(f'**{T["specs"]}**\n' + _md_table(T['spec_cols'], srows) + note)
-    # 4. 缺料明細（全列，按料號去重口徑）
-    sh = spec_res.get('工單缺料料號明細') or []
-    if sh:
-        hrows = [[s.get('物料', ''), s.get('物料說明', ''), s.get('缺料總量', 0), s.get('需求行數', 0), s.get('最早需求日', '')] for s in sh]
-        parts.append(f'**{T["sh"]}（{len(sh)} 項，按料號去重）**\n' + _md_table(T['sh_cols'], hrows))
-    else:
-        parts.append(f'**{T["sh"]}**：{T["none"]}')
+    def _build_parts(active: frozenset[str]) -> list[str]:
+        parts = []
+        # 1. 基本資訊
+        if 'basic' in active:
+            basic = spec_res.get('工單基本資訊') or {}
+            rows = [[k, v] for k, v in basic.items() if str(v or '').strip()]
+            if rows:
+                parts.append(f'**{T["basic"]}**\n' + _md_table(['項目' if not is_en else 'Item', '值' if not is_en else 'Value'], rows))
+        # 1.5 對應工單（半品總表）
+        if 'corr' in active:
+            corr_semi = spec_res.get('對應半品工單')
+            if isinstance(corr_semi, list) and corr_semi:
+                crows = [[x.get('半品工單', ''), x.get('品名', ''), x.get('機型', ''), x.get('成品出貨日', '')] for x in corr_semi]
+                parts.append(f'**{T["semi_corr"]}**\n' + _md_table(T['semi_corr_cols'], crows))
+            elif isinstance(corr_semi, str) and corr_semi.strip():
+                parts.append(f'**{T["semi_corr"]}**：{_md_escape_cell(corr_semi)}')
+            corr_fin = spec_res.get('對應成品工單')
+            if isinstance(corr_fin, dict):
+                frows = [[corr_fin.get('對應成品', ''), corr_fin.get('機型', ''), corr_fin.get('成品出貨日', '')]]
+                parts.append(f'**{T["fin_corr"]}**\n' + _md_table(T['fin_corr_cols'], frows))
+            elif isinstance(corr_fin, str) and corr_fin.strip():
+                parts.append(f'**{T["fin_corr"]}**：{_md_escape_cell(corr_fin)}')
+        # 2. MES 狀態
+        if 'mes' in active:
+            mes = spec_res.get('MES生產追蹤狀態')
+            if isinstance(mes, dict):
+                mrows = [[k, v] for k, v in mes.items() if str(v or '').strip()]
+                if mrows:
+                    parts.append(f'**{T["mes"]}**\n' + _md_table(['項目' if not is_en else 'Item', '值' if not is_en else 'Value'], mrows))
+            elif str(mes or '').strip():
+                parts.append(f'**{T["mes_str"]}**：{_md_escape_cell(mes)}')
+        # 3. 規格明細（提問關鍵字命中的項置頂；未命中列前 15）
+        if 'specs' in active:
+            specs = spec_res.get('規格明細') or []
+            if specs:
+                q_toks = re.findall(r'[A-Za-z0-9]{3,}|[\u4e00-\u9fff]{2,}', str(user_message or '').upper())
+                matched = [s for s in specs
+                           if any(t in f"{s.get('特性說明', '')}{s.get('特性值', '')}{s.get('值說明', '')}".upper() for t in q_toks)]
+                if matched and len(matched) < len(specs):
+                    shown, note = matched, T['filtered'].format(n=len(specs))
+                else:
+                    shown, note = specs[:15], (T['head'].format(n=len(specs)) if len(specs) > 15 else '')
+                srows = [[s.get('特性說明', ''), s.get('特性值', ''), s.get('值說明', '')] for s in shown]
+                parts.append(f'**{T["specs"]}**\n' + _md_table(T['spec_cols'], srows) + note)
+        # 4. 缺料明細（全列，按料號去重口徑）
+        if 'shortage' in active:
+            sh = spec_res.get('工單缺料料號明細') or []
+            if sh:
+                hrows = [[s.get('物料', ''), s.get('物料說明', ''), s.get('缺料總量', 0), s.get('需求行數', 0), s.get('最早需求日', '')] for s in sh]
+                parts.append(f'**{T["sh"]}（{len(sh)} 項，按料號去重）**\n' + _md_table(T['sh_cols'], hrows))
+            else:
+                parts.append(f'**{T["sh"]}**：{T["none"]}')
+        return parts
+
+    active_sections = _detect_order_sections(user_message)
+    parts = _build_parts(active_sections)
+    # Fallback 2：命中區塊全數無可渲染內容（如問對應工單但無對應資料）→ 改渲染全量卡
+    if not parts and active_sections != _ALL_ORDER_SECTIONS:
+        parts = _build_parts(_ALL_ORDER_SECTIONS)
 
     return (f'### 📌 {T["title"]}｜工單 {oid}\n' + '\n\n'.join(parts) + f'\n> {T["src"]}')
 
@@ -118,8 +177,9 @@ def _render_deterministic_mes_card(mes_res: dict, user_message: str, lang: str =
     stats = mes_res.get('MES全廠統計摘要') or {}
     total = mes_res.get('符合條件工單總筆數', 0)
 
+    has_order_id = bool(_ORDER_ID_RE.search(str(user_message or '')))
     parts = []
-    if stats:
+    if stats and not has_order_id:
         plant_counts = stats.get('各廠區工單數') or {}
         srows = [
             [T['total_total'], stats.get('全廠追蹤工單總數', 0)],
