@@ -92,9 +92,25 @@ OPENAI_TOOLS_SCHEMA = [
         },
     },
     {
-        'type': 'function',
-        'function': {
-            'name': 'get_two_week_list',
+            'type': 'function',
+            'function': {
+                'name': 'get_inspection_list',
+                'description': '查詢採購儀表板中「品檢中」（品質檢驗中庫存 > 0）的物料清單，依缺料緊急度排序（逾期欠料 > 30日內缺料無交期 > 交貨延期）。當使用者詢問「品檢」「品檢中」「品質檢驗中」「哪些料在品檢」「品檢中哪個最急」時使用。',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'buyer': {
+                            'type': 'string',
+                            'description': '選填，依採購人員姓名關鍵字篩選（例如：buyer3）',
+                        },
+                    },
+                },
+            },
+        },
+        {
+            'type': 'function',
+            'function': {
+                'name': 'get_two_week_list',
             'description': '查詢未來兩週內預計到貨清單、交貨延期清單、以及30日內缺料但尚未填寫交期的清單。',
             'parameters': {
                 'type': 'object',
@@ -208,6 +224,8 @@ BASE_SYSTEM_PROMPT_ZH = """你是哈特佛（Hartford / 協鴻工業）「生產
    - 詢問某張 9 碼工單（如 `100003884`）的規格、主軸、控制器、CTS、對應半品/成品工單，或該單狀態 → 呼叫 `get_order_specs`。
    - 詢問「哪些工單有/沒有某規格」（如「哪些單沒有 CTS」、「列出 7.5KW 主軸工單」）→ 呼叫 `search_orders_by_spec`（若問「沒有」請設 `exclude=true`）。
    - 詢問 **MES 生產管理看板**（如一廠/三廠工單、目前製程、標準製程、製程進度 Delay/On Time、異況、機台位置）→ 呼叫 `query_mes_orders`。
+   - 詢問**品檢中／品質檢驗中**的物料（如「哪些料在品檢」「品檢中哪個最急」「品檢中庫存」）→ 呼叫 `get_inspection_list`。
+   - 提醒：採購儀表板的物料有「品檢中（品質檢驗中）」庫存欄位，詢問品檢狀態時**先呼叫 `get_inspection_list` 查過再回答**，不要直接說「系統沒有品檢欄位」。
 """
 
 BASE_SYSTEM_PROMPT_EN = """You are **Hartford AI**, the built-in AI Assistant for the Hartford (She Hong Industrial) "Production Information Center - Procurement, Work Order Spec & MES Dashboard".
@@ -223,6 +241,7 @@ Please strictly follow this **Zero Hallucination & Strict Grounding Policy**:
    - Specific 9-digit work order (e.g., `100003884`) specs, corresponding semi-finished/finished work orders, or status → call `get_order_specs`.
    - Filtering work orders by spec (e.g., "Which orders don't have CTS?", "List all 7.5KW spindle orders") → call `search_orders_by_spec` (set `exclude=true` for negative queries).
    - **MES Production Management** (Plant 1 / Plant 3 work orders, standard process, current process, Delay/On Time progress, abnormal count, MES shortage, machine location) → call `query_mes_orders`.
+   - Materials under quality inspection (e.g., "Which materials are under inspection (品檢中)?", "Which inspected item is most urgent?") → call `get_inspection_list`. Note: procurement materials have an "inspection in progress (品質檢驗中)" stock field — **call `get_inspection_list` before saying the system has no inspection data**.
 """
 
 BASE_SYSTEM_PROMPT = BASE_SYSTEM_PROMPT_ZH
@@ -240,7 +259,7 @@ def _build_cli_stateless_prompt(user_message: str, history_messages: list, lang:
     回傳 (full_prompt, auto_tool_calls_list)
     """
     # lazy import 破環（prompts ↔ tools/guards 模組層互相引用會成循環）
-    from app.ai.tools_procurement import tool_get_shortage_summary, tool_get_material_detail, tool_get_two_week_list
+    from app.ai.tools_procurement import tool_get_shortage_summary, tool_get_material_detail, tool_get_two_week_list, tool_get_inspection_list
     from app.ai.tools_order_mes import tool_get_order_specs, tool_query_mes_orders
     from app.ai.guards import _sanitize_history_for_llm
     auto_tools = []
@@ -283,6 +302,12 @@ def _build_cli_stateless_prompt(user_message: str, history_messages: list, lang:
         tw_res = tool_get_two_week_list()
         auto_tools.append({'name': 'get_two_week_list', 'args': {}})
         injected_blocks.append(f"【兩週內到貨與延期清單】\n```json\n{json.dumps(tw_res, ensure_ascii=False)}\n```")
+
+    # 4.5 若訊息詢問品檢 / 品質檢驗（物料維度）
+    if any(k in user_message for k in ('品檢', '品質檢驗')) or 'inspection' in msg_lower:
+        insp_res = tool_get_inspection_list()
+        auto_tools.append({'name': 'get_inspection_list', 'args': {}})
+        injected_blocks.append(f"【品檢中物料清單】\n```json\n{json.dumps(insp_res, ensure_ascii=False)}\n```")
 
     # 5. 若訊息詢問 MES / 製程 / 異況 / 機台位置 / 一廠 / 三廠
     if any(k in user_message for k in ('MES', 'mes', '製程', '異況', '位置', '一廠', '三廠', '噴漆', '品管')) or any(

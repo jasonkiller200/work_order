@@ -3,7 +3,7 @@
 
 涵蓋 11/12 防幻覺批次＋11/13 對應半品/成品工單的核心行為：
 輸入端守衛（防串單/預查釘死/歷史去污）、輸出端窄白名單驗證、
-決定性數據卡、雙語同義詞、7 支唯讀 Tools（合成快取 fixture，不依賴 5002 活數據）。
+決定性數據卡、雙語同義詞、8 支唯讀 Tools（合成快取 fixture，不依賴 5002 活數據）。
 
 作為 app/ai/ 模組化重構（docs/AI助手功能規劃.md §11）的回歸基線：
 重構前必須全綠，重構後必須全綠。
@@ -309,7 +309,7 @@ g6p, g6t = ac._build_cli_stateless_prompt('那它的缺料呢', [
 check('G7 無單號追問 → 從歷史繼承工單號', {'name': 'get_order_specs', 'args': {'order_id': '100003884'}} in g6t)
 
 # ---------------------------------------------------------------------------
-print('H. 7 支 Tools（合成快取）')
+print('H. 8 支 Tools（合成快取）')
 h1 = ac.tool_get_shortage_summary('main')
 check('H1 半品儀表板 2 筆', h1['統計摘要']['需求物料總筆數'] == 2)
 check('H2 總缺料 2 項', h1['統計摘要']['總缺料項目數'] == 2)
@@ -348,6 +348,35 @@ h16 = ac.tool_query_mes_orders(status_filter='delayed')
 check('H16 MES 狀態過濾（Delay 1 單）', h16.get('符合條件工單總筆數') == 1)
 h17 = ac.tool_query_mes_orders(keyword='1C06')
 check('H17 MES 位置關鍵字（1C06 1 單）', h17.get('符合條件工單總筆數') == 1)
+h18 = ac.tool_get_inspection_list()
+check('H18 品檢中清單：1 筆（inspection_stock>0）', h18['品檢中物料總筆數'] == 1
+      and h18['品檢中物料明細_前30筆'][0]['物料'] == '080200546603')
+check('H19 品檢中：採購員過濾（林二 0 筆）', ac.tool_get_inspection_list(buyer='林二')['品檢中物料總筆數'] == 0)
+_ins_cache = {'materials_dashboard': [
+    {'物料': '080200000001', '物料說明': '品檢逾期', '採購人員': '陳一', 'inspection_stock': 2,
+     'unrestricted_stock': 0, 'total_demand': 10, 'current_shortage': 8,
+     'earliest_demand_date': '2026-11-25', 'delivery_date': '2026-11-20',
+     'is_overdue_demand': True, 'is_delivery_delayed': False, 'no_delivery': False,
+     'shortage_within_30_days': True, 'first_shortage_order': '100003884',
+     'finished_shipment_date': None},
+    {'物料': '080200000002', '物料說明': '品檢30日無交期', '採購人員': '陳一', 'inspection_stock': 5,
+     'unrestricted_stock': 0, 'total_demand': 6, 'current_shortage': 1,
+     'earliest_demand_date': '2026-11-30', 'delivery_date': None,
+     'is_overdue_demand': False, 'is_delivery_delayed': False, 'no_delivery': True,
+     'shortage_within_30_days': True, 'first_shortage_order': '100003884',
+     'finished_shipment_date': None},
+    {'物料': '080200000003', '物料說明': '品檢一般', '採購人員': '林二', 'inspection_stock': 1,
+     'unrestricted_stock': 0, 'total_demand': 4, 'current_shortage': 3,
+     'earliest_demand_date': '2026-11-12', 'delivery_date': '2026-12-01',
+     'is_overdue_demand': False, 'is_delivery_delayed': False, 'no_delivery': False,
+     'shortage_within_30_days': False, 'first_shortage_order': '100003900',
+     'finished_shipment_date': None},
+], 'finished_dashboard': []}
+_tp._get_cache_or_snapshot = lambda: _ins_cache
+h20 = ac.tool_get_inspection_list()
+check('H20 品檢中：急迫排序 逾期>30日無交期>一般',
+      [r['物料'] for r in h20['品檢中物料明細_前30筆']] == ['080200000001', '080200000002', '080200000003'])
+install_cache()
 
 # ---------------------------------------------------------------------------
 print('I. 缺料聚合 _aggregate_shortage_by_material')
@@ -366,8 +395,8 @@ check('I2 空清單 → 空', ac._aggregate_shortage_by_material([]) == [])
 print('J. 結構 smoke')
 check('J1 ai_bp 有 10 支路由', len(ac.ai_bp.deferred_functions) == 10)
 _j2_names = {t['function']['name'] for t in ac.OPENAI_TOOLS_SCHEMA}
-check('J2 OPENAI_TOOLS_SCHEMA 7 支 tool 齊全', _j2_names == {
-    'get_shortage_summary', 'get_material_detail', 'get_two_week_list',
+check('J2 OPENAI_TOOLS_SCHEMA 8 支 tool 齊全', _j2_names == {
+    'get_shortage_summary', 'get_material_detail', 'get_two_week_list', 'get_inspection_list',
     'search_procurement', 'get_order_specs', 'search_orders_by_spec', 'query_mes_orders'})
 _j2_desc = next(t['function']['description'] for t in ac.OPENAI_TOOLS_SCHEMA if t['function']['name'] == 'get_order_specs')
 check('J3 get_order_specs 描述含對應半品/成品工單（11/13）', '對應半品' in _j2_desc and '對應成品' in _j2_desc)

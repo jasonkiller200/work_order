@@ -7,7 +7,7 @@ AiController：三引擎調度（vllm_local/cli/sdk）、session/ job 管理、
 from app.ai.config import *  # noqa: F401,F403
 from app.ai.config import _resolve_agy_bin
 from app.ai.tools_procurement import (
-    tool_get_shortage_summary, tool_get_material_detail, tool_get_two_week_list,
+    tool_get_shortage_summary, tool_get_material_detail, tool_get_two_week_list, tool_get_inspection_list,
     tool_search_procurement, _aggregate_shortage_by_material,
 )
 from app.ai.tools_order_mes import (
@@ -31,6 +31,9 @@ TOOL_DISPATCH = {
         material_id=args.get('material_id', ''),
     ),
     'get_two_week_list': lambda args: tool_get_two_week_list(
+        buyer=args.get('buyer'),
+    ),
+    'get_inspection_list': lambda args: tool_get_inspection_list(
         buyer=args.get('buyer'),
     ),
     'search_procurement': lambda args: tool_search_procurement(
@@ -590,6 +593,14 @@ class AiController:
             recorded_tool_calls.append({'name': 'get_shortage_summary', 'args': {'dashboard_type': dashboard_type, 'buyer': buyer}})
             return tool_get_shortage_summary(dashboard_type=dashboard_type, buyer=buyer or None)
 
+        def get_inspection_list(buyer: str = '') -> dict:
+            """查詢品檢中（品質檢驗中庫存 > 0）的物料清單，依缺料緊急度排序。buyer 選填（採購人員姓名關鍵字）。"""
+            _g = _sdk_guard('get_inspection_list', {'buyer': buyer})
+            if _g:
+                return _g
+            recorded_tool_calls.append({'name': 'get_inspection_list', 'args': {'buyer': buyer}})
+            return tool_get_inspection_list(buyer=buyer or None)
+
         def get_material_detail(material_id: str) -> dict:
             """查詢單一物料品號完整明細"""
             _g = _sdk_guard('get_material_detail', {'material_id': material_id})
@@ -661,6 +672,7 @@ class AiController:
                     get_shortage_summary,
                     get_material_detail,
                     get_two_week_list,
+                    get_inspection_list,
                     search_procurement,
                     get_order_specs,
                     search_orders_by_spec,

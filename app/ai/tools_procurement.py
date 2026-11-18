@@ -99,6 +99,64 @@ def tool_get_shortage_summary(dashboard_type: str = 'main', buyer: str = None) -
     }
 
 
+def tool_get_inspection_list(buyer: str = None) -> dict:
+    """
+    5. 品檢中物料清單（品檢中/品質檢驗中庫存 > 0 的料），依缺料緊急度排序
+    Args:
+        buyer: 選填，採購人員姓名關鍵字篩選（如 'buyer3'）
+    """
+    data = _get_cache_or_snapshot()
+    if not data:
+        return {'error': '系統快取尚未載入'}
+
+    materials = []
+    seen = set()
+    for m in (data.get('materials_dashboard') or []) + (data.get('finished_dashboard') or []):
+        mat_id = str(m.get('物料', '')).strip()
+        if not mat_id or mat_id in seen:
+            continue
+        seen.add(mat_id)
+        if float(m.get('inspection_stock', 0) or 0) > 0:
+            materials.append(m)
+
+    buyer_kw = (buyer or '').strip()
+    if buyer_kw:
+        materials = [m for m in materials if buyer_kw in str(m.get('採購人員', ''))]
+
+    # 緊急度：逾期欠料 > 30日內缺料且無交期 > 交貨延期 > 最早需求日
+    materials.sort(key=lambda m: (
+        0 if m.get('is_overdue_demand') else 1,
+        0 if (m.get('no_delivery') and m.get('shortage_within_30_days')) else 1,
+        0 if m.get('is_delivery_delayed') else 1,
+        str(m.get('earliest_demand_date') or '9999-12-31'),
+    ))
+
+    rows = [
+        {
+            '物料': m.get('物料'),
+            '物料說明': m.get('物料說明'),
+            '採購人員': m.get('採購人員') or '未指派',
+            '品檢中': float(m.get('inspection_stock', 0) or 0),
+            '未限制庫存': float(m.get('unrestricted_stock', 0) or 0),
+            '總需求': float(m.get('total_demand', 0) or 0),
+            '目前缺料數': float(m.get('current_shortage', 0) or 0),
+            '最早需求日': m.get('earliest_demand_date') or '-',
+            '預計交期': m.get('delivery_date') or '無交期',
+            '逾期欠料': bool(m.get('is_overdue_demand')),
+            '交貨延期': bool(m.get('is_delivery_delayed')),
+            '首筆缺料工單': m.get('first_shortage_order') or '-',
+            '對應成品出貨日': m.get('finished_shipment_date') or '-',
+        }
+        for m in materials
+    ]
+    return {
+        '快取更新時間': cache_manager.get_last_update_time() or '未知',
+        '品檢中物料總筆數': len(materials),
+        '篩選採購員': buyer_kw or '全部',
+        '品檢中物料明細_前30筆': rows[:30],
+    }
+
+
 def tool_get_material_detail(material_id: str) -> dict:
     """
     2. 單一物料完整明細（庫存、缺料工單需求、採購單 PO、分批交期、替代品）
