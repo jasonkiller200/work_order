@@ -207,14 +207,21 @@
 
     function flushTable() {
       if (!tableRows.length) return;
+      var ncol = tableRows[0].length;
       var html = '<div class="hf-ai-table-wrap"><table><thead><tr>';
-      var headers = tableRows[0];
-      headers.forEach(function (h) { html += '<th>' + h.trim() + '</th>'; });
+      tableRows[0].forEach(function (h) { html += '<th>' + h.trim() + '</th>'; });
       html += '</tr></thead><tbody>';
       for (var i = 1; i < tableRows.length; i++) {
-        if (tableRows[i].every(function (c) { return /^[:\-\s]+$/.test(c); })) continue;
+        if (tableRows[i].every(function (c) { return /^[:\-\s]+$/.test(c.trim()); })) continue;
+        var cells = tableRows[i].slice();
+        while (cells.length < ncol) cells.push('');
+        if (cells.length > ncol) {
+          // 多出的欄位併入最後一格（模型把註記接在行尾、或欄位數與表頭不符時保資料不裂）
+          var extra = cells.splice(ncol - 1).map(function (c) { return c.trim(); }).filter(Boolean).join(' ');
+          cells[ncol - 1] = ((cells[ncol - 1] || '').trim() + (extra ? ' ' + extra : ''));
+        }
         html += '<tr>';
-        tableRows[i].forEach(function (c) { html += '<td>' + c.trim() + '</td>'; });
+        cells.forEach(function (c) { html += '<td>' + c.trim() + '</td>'; });
         html += '</tr>';
       }
       html += '</tbody></table></div>';
@@ -225,14 +232,19 @@
 
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i].trim();
-      if (line.indexOf('|') === 0 && line.lastIndexOf('|') === line.length - 1 && line.length > 2) {
-        inTable = true;
-        var cells = line.slice(1, -1).split('|');
-        tableRows.push(cells);
-      } else {
-        if (inTable) flushTable();
-        outLines.push(lines[i]);
+      // 表格列：開頭 | 即可（結尾缺 | 也收，防模型把註記接在行尾）；至少 2 格才算表格列
+      if (line.indexOf('|') === 0 && line.length > 2) {
+        var tBody = line.slice(1);
+        if (tBody.charAt(tBody.length - 1) === '|') tBody = tBody.slice(0, -1);
+        var tCells = tBody.split('|');
+        if (tCells.length >= 2) {
+          inTable = true;
+          tableRows.push(tCells);
+          continue;
+        }
       }
+      if (inTable) flushTable();
+      outLines.push(lines[i]);
     }
     if (inTable) flushTable();
 

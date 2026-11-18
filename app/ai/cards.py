@@ -134,7 +134,8 @@ def _render_deterministic_order_card(spec_res: dict, user_message: str, lang: st
                 else:
                     shown, note = specs[:15], (T['head'].format(n=len(specs)) if len(specs) > 15 else '')
                 srows = [[s.get('特性說明', ''), s.get('特性值', ''), s.get('值說明', '')] for s in shown]
-                parts.append(f'**{T["specs"]}**\n' + _md_table(T['spec_cols'], srows) + note)
+                parts.append(f'**{T["specs"]}**\n' + _md_table(T['spec_cols'], srows)
+                             + (('\n' + note) if note else ''))
         # 4. 缺料明細（全列，按料號去重口徑）
         if 'shortage' in active:
             sh = spec_res.get('工單缺料料號明細') or []
@@ -178,6 +179,14 @@ def _render_deterministic_mes_card(mes_res: dict, user_message: str, lang: str =
     total = mes_res.get('符合條件工單總筆數', 0)
 
     has_order_id = bool(_ORDER_ID_RE.search(str(user_message or '')))
+    # 同一看板不同 filter（delayed/abnormal）會各生一張卡 — 標題帶 filter 避免兩張同名卡
+    cond = mes_res.get('查詢條件') or {}
+    _sf = str(cond.get('status_filter') or 'all')
+    _kw = str(cond.get('keyword') or '無')
+    _SF_LABEL = {'delayed': 'Delay 工單', 'abnormal': '異況工單'} if not is_en else {'delayed': 'Delayed', 'abnormal': 'Abnormal'}
+    _tag = ''
+    if _sf != 'all' or _kw != '無':
+        _tag = '（' + _SF_LABEL.get(_sf, _sf) + ('、' + _kw if _kw != '無' else '') + '）'
     parts = []
     if stats and not has_order_id:
         plant_counts = stats.get('各廠區工單數') or {}
@@ -194,18 +203,20 @@ def _render_deterministic_mes_card(mes_res: dict, user_message: str, lang: str =
     rows = [[r.get(c, '') for c in src_cols] for r in details[:15]]
     if rows:
         note = T['head'].format(total=total, n=len(rows)) if total > len(rows) else (T['only'].format(total=total) if total else '')
-        parts.append(f'**{T["detail"]}**\n' + _md_table(T['cols'], rows) + note)
+        parts.append(f'**{T["detail"]}**\n' + _md_table(T['cols'], rows)
+                     + (('\n' + note) if note else ''))
     else:
         parts.append(f'**{T["detail"]}**：{T["none"]}')
 
     sync = mes_res.get('MES最後同步時間', '')
-    return (f'### 📌 {T["title"]}｜MES 生產看板\n' + '\n\n'.join(parts)
+    return (f'### 📌 {T["title"]}｜MES 生產看板{_tag}\n' + '\n\n'.join(parts)
             + (f'\n> {T["src"].format(t=_md_escape_cell(sync))}' if sync else ''))
 
 
 def _deterministic_cards_text(evidence: list, user_message: str, lang: str = 'zh') -> str:
     """由本輪工具快照（evidence）產生決定性數據卡文字；無可渲染結果回空字串。"""
     cards = []
+    seen = set()
     for ev in (evidence or []):
         name = ev.get('name')
         res = ev.get('result')
@@ -217,7 +228,8 @@ def _deterministic_cards_text(evidence: list, user_message: str, lang: str = 'zh
             card = _render_deterministic_mes_card(res, user_message, lang)
         else:
             continue
-        if card:
+        if card and card not in seen:
+            seen.add(card)
             cards.append(card)
     return '\n\n'.join(cards)
 
