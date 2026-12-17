@@ -1,5 +1,6 @@
 import unittest
 import os
+from datetime import datetime
 from unittest.mock import patch
 
 from app.ai.service import TOOL_DISPATCH, TOOL_HANDLERS
@@ -189,6 +190,26 @@ class AiToolRegistryTests(unittest.TestCase):
         self.assertEqual(result['sources'], ['external', 'db'])
         self.assertEqual(result['as_of'], '2026-12-17T20:00:00')
         self.assertEqual(result['freshness'], 'stale')
+
+    def test_dispatch_normalizes_datetime_values(self):
+        def handler(**kwargs):
+            return {
+                'details': [{
+                    '需求日期': datetime(2026, 12, 20, 10, 30),
+                }],
+            }
+
+        handlers = {
+            spec.handler_name: handler
+            for spec in VLLM_TOOL_SPECS
+        }
+        dispatch = build_tool_dispatch(handlers)
+        result = dispatch['get_work_order_shortage_details']({})
+
+        self.assertEqual(
+            result['details'][0]['需求日期'],
+            '2026-12-20T10:30:00',
+        )
 
 
 if __name__ == '__main__':

@@ -3,6 +3,7 @@
 
 from dataclasses import dataclass
 import os
+from datetime import date, datetime
 from typing import Any, Callable
 
 from app.ai.config import _get_cache_source_metadata
@@ -33,6 +34,18 @@ _SCHEMA_BY_NAME = {
     item['function']['name']: item
     for item in OPENAI_TOOLS_SCHEMA
 }
+
+
+def _json_safe(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
 
 
 VLLM_TOOL_SPECS = (
@@ -310,7 +323,7 @@ def build_tool_dispatch(handler_map: dict[str, Callable[..., Any]]) -> dict[str,
             if not isinstance(result, dict):
                 return result
 
-            result = dict(result)
+            result = _json_safe(dict(result))
             has_error = bool(result.get('error'))
             cache_meta = _get_cache_source_metadata()
             source = result.get(
