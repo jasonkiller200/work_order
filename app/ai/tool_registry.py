@@ -83,6 +83,21 @@ VLLM_TOOL_SPECS = (
         truncated=True,
     ),
     ToolSpec(
+        name='get_open_purchase_orders',
+        handler_name='tool_get_open_purchase_orders',
+        arguments=(
+            ToolArgument('buyer_id', ''),
+            ToolArgument('date_start', ''),
+            ToolArgument('date_end', ''),
+            ToolArgument('search', ''),
+            ToolArgument('page', 1),
+            ToolArgument('per_page', 100),
+        ),
+        schema=_SCHEMA_BY_NAME['get_open_purchase_orders'],
+        source='db',
+        sources=('db',),
+    ),
+    ToolSpec(
         name='get_order_specs',
         handler_name='tool_get_order_specs',
         arguments=(ToolArgument('order_id', ''),),
@@ -159,13 +174,15 @@ def build_tool_dispatch(handler_map: dict[str, Callable[..., Any]]) -> dict[str,
             if has_error:
                 freshness = 'unknown'
 
+            truncated = result.get('truncated', _spec.truncated)
+            complete = result.get('complete', not truncated and not has_error)
             result.update({
                 'source': source,
                 'sources': list(_spec.sources),
                 'as_of': as_of,
                 'freshness': freshness,
-                'truncated': _spec.truncated,
-                'complete': not _spec.truncated and not has_error,
+                'truncated': truncated,
+                'complete': complete,
                 'error_code': 'tool_error' if has_error else None,
             })
             return result

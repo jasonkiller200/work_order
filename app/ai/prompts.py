@@ -143,6 +143,45 @@ OPENAI_TOOLS_SCHEMA = [
     {
         'type': 'function',
         'function': {
+            'name': 'get_open_purchase_orders',
+            'description': '查詢未結案採購單清單，支援採購人員、維護日期區間、採購單/物料關鍵字及分頁。',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'buyer_id': {
+                        'type': 'string',
+                        'description': '選填，採購人員 ID（purchase_group）',
+                    },
+                    'date_start': {
+                        'type': 'string',
+                        'description': '選填，交期維護日期起日，格式 YYYY-MM-DD',
+                    },
+                    'date_end': {
+                        'type': 'string',
+                        'description': '選填，交期維護日期迄日，格式 YYYY-MM-DD',
+                    },
+                    'search': {
+                        'type': 'string',
+                        'description': '選填，採購單號或物料品號關鍵字',
+                    },
+                    'page': {
+                        'type': 'integer',
+                        'minimum': 1,
+                        'description': '頁碼，預設 1',
+                    },
+                    'per_page': {
+                        'type': 'integer',
+                        'minimum': 1,
+                        'maximum': 200,
+                        'description': '每頁筆數，預設 100，最多 200',
+                    },
+                },
+            },
+        },
+    },
+    {
+        'type': 'function',
+        'function': {
             'name': 'get_order_specs',
             'description': '依9碼工單號碼查詢該工單的完整訂單規格（特性說明、特性值、值說明）、MES生產追蹤狀態（製程、位置、異況）、客戶、機型、出貨日、該工單缺料項目，以及對應半品工單（成品工單）/對應成品工單（半品工單）。',
             'parameters': {
@@ -221,6 +260,7 @@ BASE_SYSTEM_PROMPT_ZH = """你是哈特佛（Hartford / 協鴻工業）「生產
 4. **工單號必須以「本句問題」為準（防串單）**：若使用者當前的問題**明確寫出 9 碼工單號**，工具呼叫的工單號**一律使用本句的工單號**——即使上一題提問非常相似（例如剛問完 `100003884`，使用者接著問 `100003562`），也**絕對不得沿用上一輪的工單號或其回傳資料**，必須以新工單號重新查詢。只有當本句**沒有**工單號、屬於追問（如「那目前生產進度？」「前製程到哪？」）時，才銜接上下文最近討論的工單號查詢。
 5. 延遲定義：`預計到貨日 (expected_date) − 第一筆開始缺料的需求日 (demand_date)`；若無交期且有缺料則標示為「無交期」。
 6. 工具選用指引：
+   - 詢問未結案採購單、採購單號、採購人員、供應商、未結數量、更新交期、分批交期或維護時間 → 呼叫 `get_open_purchase_orders`。
    - 詢問某張 9 碼工單（如 `100003884`）的規格、主軸、控制器、CTS、對應半品/成品工單，或該單狀態 → 呼叫 `get_order_specs`。
    - 詢問「哪些工單有/沒有某規格」（如「哪些單沒有 CTS」、「列出 7.5KW 主軸工單」）→ 呼叫 `search_orders_by_spec`（若問「沒有」請設 `exclude=true`）。
    - 詢問 **MES 生產管理看板**（如一廠/三廠工單、目前製程、標準製程、製程進度 Delay/On Time、異況、機台位置）→ 呼叫 `query_mes_orders`。
@@ -238,6 +278,7 @@ Please strictly follow this **Zero Hallucination & Strict Grounding Policy**:
 4. **Order number must match the current question (anti cross-order confusion)**: If the current question explicitly contains a 9-digit work order number, the tool call MUST use THAT number from this question — even if the previous question was nearly identical (e.g., you just answered for `100003884` and the user now asks about `100003562`), you must NEVER reuse the previous turn's order number or its returned data; always re-query with the new number. Only when the current question has NO order number (a follow-up such as "What is its current production progress?"), carry the most recent order number from the conversation context.
 5. Delivery delay definition: `Expected Delivery Date − Earliest Shortage Demand Date`. If a shortage item has no expected delivery date, label it as "No Delivery Date".
 6. Tool Selection:
+   - Open purchase orders, PO numbers, buyer, supplier, outstanding quantity, updated delivery date, delivery batches, or maintenance time → call `get_open_purchase_orders`.
    - Specific 9-digit work order (e.g., `100003884`) specs, corresponding semi-finished/finished work orders, or status → call `get_order_specs`.
    - Filtering work orders by spec (e.g., "Which orders don't have CTS?", "List all 7.5KW spindle orders") → call `search_orders_by_spec` (set `exclude=true` for negative queries).
    - **MES Production Management** (Plant 1 / Plant 3 work orders, standard process, current process, Delay/On Time progress, abnormal count, MES shortage, machine location) → call `query_mes_orders`.

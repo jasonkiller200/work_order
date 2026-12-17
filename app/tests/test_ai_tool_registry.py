@@ -105,6 +105,21 @@ class AiToolRegistryTests(unittest.TestCase):
         self.assertEqual(result['as_of'], snapshot_meta['as_of'])
         self.assertEqual(result['freshness'], 'stale')
 
+    def test_dispatch_marks_db_source(self):
+        def handler(**kwargs):
+            return {'items': []}
+
+        handlers = {
+            spec.handler_name: handler
+            for spec in VLLM_TOOL_SPECS
+        }
+        dispatch = build_tool_dispatch(handlers)
+        result = dispatch['get_open_purchase_orders']({})
+
+        self.assertEqual(result['source'], 'db')
+        self.assertEqual(result['sources'], ['db'])
+        self.assertEqual(result['freshness'], 'fresh')
+
 
 if __name__ == '__main__':
     unittest.main()

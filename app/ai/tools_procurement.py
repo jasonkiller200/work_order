@@ -5,6 +5,7 @@
 """
 from app.ai.config import *  # noqa: F401,F403
 from app.ai.config import _get_cache_or_snapshot
+from app.models.database import User
 from app.ai.prompts import _expand_bilingual_keywords
 
 
@@ -470,6 +471,160 @@ def tool_search_procurement(keyword: str) -> dict:
         '物料結果_前25筆': matched_materials[:25],
         '符合條件工單筆數': len(matched_orders),
         '工單結果_前20筆': matched_orders[:20],
+    }
+
+
+def tool_get_open_purchase_orders(
+    buyer_id: str = '',
+    date_start: str = '',
+    date_end: str = '',
+    search: str = '',
+    page: int = 1,
+    per_page: int = 100,
+) -> dict:
+    """查詢未結案採購單清單（來源：SQLite PurchaseOrder/DeliverySchedule）。"""
+    try:
+        page = int(page)
+        per_page = int(per_page)
+    except (TypeError, ValueError):
+        return {'error': 'page 與 per_page 必須是整數'}
+
+    if page < 1 or per_page < 1 or per_page > 200:
+        return {'error': 'page 必須 >= 1；per_page 必須介於 1 到 200'}
+
+    buyer_id = (buyer_id or '').strip()
+    date_start = (date_start or '').strip()
+    date_end = (date_end or '').strip()
+    search = (search or '').strip()
+
+    query = PurchaseOrder.query.filter(
+        PurchaseOrder.status.notin_(['completed', 'cancelled'])
+    )
+
+    if buyer_id:
+        query = query.filter(PurchaseOrder.purchase_group == buyer_id)
+
+    if date_start or date_end:
+        schedule_subquery = db.session.query(DeliverySchedule.po_number).filter(
+            DeliverySchedule.updated_at.isnot(None),
+            DeliverySchedule.po_number.isnot(None),
+        )
+        try:
+            if date_start:
+                start_date = datetime.strptime(date_start, '%Y-%m-%d')
+                schedule_subquery = schedule_subquery.filter(
+                    DeliverySchedule.updated_at >= start_date
+                )
+            if date_end:
+                end_date = datetime.strptime(date_end, '%Y-%m-%d') + timedelta(days=1)
+                schedule_subquery = schedule_subquery.filter(
+                    DeliverySchedule.updated_at < end_date
+                )
+        except ValueError:
+            return {'error': 'date_start/date_end 格式必須為 YYYY-MM-DD'}
+
+        query = query.filter(PurchaseOrder.po_number.in_(schedule_subquery))
+
+    if search:
+        query = query.filter(
+            db.or_(
+                PurchaseOrder.po_number.like(f'%{search}%'),
+                PurchaseOrder.material_id.like(f'%{search}%'),
+            )
+        )
+
+    query = query.options(
+        db.joinedload(PurchaseOrder.buyer),
+        db.joinedload(PurchaseOrder.material),
+        db.joinedload(PurchaseOrder.delivery_schedules),
+    )
+    pagination = query.order_by(PurchaseOrder.updated_at.desc()).paginate(
+        page=page,
+        per_page=per_page,
+        error_out=False,
+    )
+
+    material_ids = [po.material_id for po in pagination.items]
+    base_ids = list({m[:10] for m in material_ids if m})
+    drawing_map = {}
+    if base_ids:
+        drawings = PartDrawingMapping.query.filter(
+            PartDrawingMapping.part_number.in_(base_ids)
+        ).all()
+        drawing_map = {d.part_number: d.drawing_number for d in drawings}
+
+    purchase_groups = list({
+        po.purchase_group
+        for po in pagination.items
+        if po.purchase_group
+    })
+    user_map = {}
+    if purchase_groups:
+        users = User.query.filter(User.id.in_(purchase_groups)).all()
+        user_map = {u.id: u.full_name or u.username for u in users}
+
+    results = []
+    for po in pagination.items:
+        schedules = [
+            {
+                '預計交期': s.expected_date.strftime('%Y-%m-%d') if s.expected_date else '',
+                '交貨數量': float(s.quantity or 0),
+                '狀態': s.status,
+                '維護時間': s.updated_at.strftime('%Y-%m-%d %H:%M:%S') if s.updated_at else '',
+            }
+            for s in sorted(
+                po.delivery_schedules,
+                key=lambda item: (
+                    item.expected_date or datetime.max.date(),
+                    item.updated_at or datetime.min,
+                ),
+            )
+            if s.status not in ['completed', 'cancelled']
+        ]
+        latest_schedule_update = max(
+            (
+                s.updated_at
+                for s in po.delivery_schedules
+                if s.status not in ['completed', 'cancelled'] and s.updated_at
+            ),
+            default=None,
+        )
+        base_id = po.material_id[:10] if po.material_id else ''
+        results.append({
+            '採購單號': po.po_number,
+            '物料品號': po.material_id,
+            '圖號': drawing_map.get(base_id, ''),
+            '物料說明': po.description or (po.material.description if po.material else ''),
+            '採購人員ID': po.buyer_id or '',
+            '採購人員': user_map.get(po.purchase_group, ''),
+            '供應商': po.supplier or '',
+            '訂購數量': float(po.ordered_quantity or 0),
+            '未結數量': float(po.outstanding_quantity or 0),
+            '原定交期': po.original_delivery_date.strftime('%Y-%m-%d') if po.original_delivery_date else '',
+            '更新交期': po.updated_delivery_date.strftime('%Y-%m-%d') if po.updated_delivery_date else '',
+            '狀態': po.status,
+            '分批交期': schedules,
+            '維護時間': latest_schedule_update.strftime('%Y-%m-%d %H:%M:%S') if latest_schedule_update else '',
+        })
+
+    returned = len(results)
+    total = pagination.total
+    truncated = returned < total
+    return {
+        '篩選條件': {
+            '採購人員ID': buyer_id,
+            '維護日期起日': date_start,
+            '維護日期迄日': date_end,
+            '關鍵字': search,
+        },
+        '目前頁': page,
+        '每頁筆數': per_page,
+        '總頁數': pagination.pages,
+        '總筆數': total,
+        '回傳筆數': returned,
+        '未結採購單清單': results,
+        'truncated': truncated,
+        'complete': not truncated,
     }
 
 

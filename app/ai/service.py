@@ -8,7 +8,7 @@ from app.ai.config import *  # noqa: F401,F403
 from app.ai.config import _resolve_agy_bin
 from app.ai.tools_procurement import (
     tool_get_shortage_summary, tool_get_material_detail, tool_get_two_week_list, tool_get_inspection_list,
-    tool_search_procurement, _aggregate_shortage_by_material,
+    tool_search_procurement, tool_get_open_purchase_orders, _aggregate_shortage_by_material,
 )
 from app.ai.tools_order_mes import (
     tool_get_order_specs, tool_search_orders_by_spec, tool_query_mes_orders,
@@ -29,6 +29,7 @@ TOOL_HANDLERS = {
     'tool_get_two_week_list': tool_get_two_week_list,
     'tool_get_inspection_list': tool_get_inspection_list,
     'tool_search_procurement': tool_search_procurement,
+    'tool_get_open_purchase_orders': tool_get_open_purchase_orders,
     'tool_get_order_specs': tool_get_order_specs,
     'tool_search_orders_by_spec': tool_search_orders_by_spec,
     'tool_query_mes_orders': tool_query_mes_orders,
