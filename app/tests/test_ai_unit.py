@@ -411,4 +411,5 @@ if FAILURES:
     print('失敗項目：')
     for f in FAILURES:
         print(f'  - {f}')
-sys.exit(1 if FAIL else 0)
+if __name__ == '__main__':
+    sys.exit(1 if FAIL else 0)
