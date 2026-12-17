@@ -56,6 +56,72 @@ OPENAI_TOOLS_SCHEMA = [
     {
         'type': 'function',
         'function': {
+            'name': 'get_component_requirements',
+            'description': '管理員查詢成品組件需求維護資料，支援搜尋與分頁。',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'search': {'type': 'string', 'description': '選填，物料、基礎物料、說明或備註關鍵字'},
+                    'page': {'type': 'integer', 'minimum': 1},
+                    'per_page': {'type': 'integer', 'minimum': 1, 'maximum': 200},
+                },
+            },
+        },
+    },
+    {
+        'type': 'function',
+        'function': {
+            'name': 'get_part_drawing_mappings',
+            'description': '管理員查詢品號圖號對照資料，支援搜尋與分頁。',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'search': {'type': 'string', 'description': '選填，品號或圖號關鍵字'},
+                    'page': {'type': 'integer', 'minimum': 1},
+                    'per_page': {'type': 'integer', 'minimum': 1, 'maximum': 200},
+                },
+            },
+        },
+    },
+    {
+        'type': 'function',
+        'function': {
+            'name': 'get_users',
+            'description': '管理員查詢使用者管理資料；不回傳密碼雜湊。',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'search': {'type': 'string'},
+                    'role': {'type': 'string'},
+                    'status': {'type': 'string', 'enum': ['all', 'active', 'inactive']},
+                    'page': {'type': 'integer', 'minimum': 1},
+                    'per_page': {'type': 'integer', 'minimum': 1, 'maximum': 200},
+                },
+            },
+        },
+    },
+    {
+        'type': 'function',
+        'function': {
+            'name': 'get_admin_analytics',
+            'description': '管理員查詢流量分析；敏感 IP、visitor_id、user_agent 欄位會被移除。',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'section': {
+                        'type': 'string',
+                        'enum': ['dashboard', 'trend', 'pages', 'heatmap', 'users', 'recent'],
+                    },
+                    'date_from': {'type': 'string', 'description': 'YYYY-MM-DD'},
+                    'date_to': {'type': 'string', 'description': 'YYYY-MM-DD'},
+                    'limit': {'type': 'integer', 'minimum': 1, 'maximum': 200},
+                },
+            },
+        },
+    },
+    {
+        'type': 'function',
+        'function': {
             'name': 'get_shortage_summary',
             'description': '取得採購缺料與延遲總覽（總缺料、30日內缺料、無交期、交貨延期、需求逾期欠料、各採購人員統計與前15筆最緊急缺料明細）。',
             'parameters': {

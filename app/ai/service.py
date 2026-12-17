@@ -22,7 +22,18 @@ from app.ai.guards import (
     _pre_query_order, _apply_pre_query_pinning,
 )
 from app.ai.prompts import get_system_prompt, _build_cli_stateless_prompt
-from app.ai.tool_registry import OPENAI_TOOLS_SCHEMA, build_tool_dispatch
+from app.ai.tool_registry import (
+    OPENAI_TOOLS_SCHEMA,
+    build_tool_dispatch,
+    get_vllm_tools_schema,
+    is_admin_tool_allowed,
+)
+from app.ai.tools_admin import (
+    tool_get_component_requirements,
+    tool_get_part_drawing_mappings,
+    tool_get_users,
+    tool_get_admin_analytics,
+)
 from app.ai.usage_stats import get_usage_analytics
 
 
@@ -34,6 +45,10 @@ TOOL_HANDLERS = {
     'tool_search_procurement': tool_search_procurement,
     'tool_get_open_purchase_orders': tool_get_open_purchase_orders,
     'tool_get_allocated_shortage': tool_get_allocated_shortage,
+    'tool_get_component_requirements': tool_get_component_requirements,
+    'tool_get_part_drawing_mappings': tool_get_part_drawing_mappings,
+    'tool_get_users': tool_get_users,
+    'tool_get_admin_analytics': tool_get_admin_analytics,
     'tool_get_order_specs': tool_get_order_specs,
     'tool_get_work_order_statistics': tool_get_work_order_statistics,
     'tool_get_work_order_shortage_details': tool_get_work_order_shortage_details,
@@ -305,7 +320,8 @@ class AiController:
         return '（無回應內容）' if not is_en else '(No response content)'
 
     def _run_vllm_local_agent(
-        self, user_message: str, history_messages: list, cfg: dict, model_override: str = None, lang: str = 'zh'
+        self, user_message: str, history_messages: list, cfg: dict,
+        model_override: str = None, lang: str = 'zh', is_admin: bool = False,
     ) -> tuple[str, list, str]:
         """
         執行本地 Qwen3.8-27B (OpenAI-compatible API + 原生 Function Calling)
@@ -360,7 +376,7 @@ class AiController:
             payload = {
                 'model': model_name,
                 'messages': messages,
-                'tools': OPENAI_TOOLS_SCHEMA,
+                'tools': get_vllm_tools_schema(is_admin=is_admin),
                 'tool_choice': 'auto',
                 'temperature': 0.0,
                 'max_tokens': 2048,
@@ -418,6 +434,16 @@ class AiController:
                     parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
                 except Exception:
                     parsed_args = {}
+
+                if not is_admin_tool_allowed(fn_name, is_admin):
+                    app_logger.warning(f'管理員工具被非管理員請求攔截: {fn_name}')
+                    messages.append({
+                        'role': 'tool',
+                        'tool_call_id': tc.get('id', f'call_{len(recorded_tool_calls)}'),
+                        'name': fn_name,
+                        'content': json.dumps({'error': '此工具僅限管理員使用'}, ensure_ascii=False),
+                    })
+                    continue
 
                 # 預查釘死覆寫：本題已預查單一工單時，get_order_specs 一律鎖定該單號（不浪費一輪重試）
                 parsed_args, was_pinned = _apply_pre_query_pinning(fn_name, parsed_args, pre_query_oid)
@@ -670,6 +696,7 @@ class AiController:
         model_override: str = None,
         lang: str = 'zh',
         ip_address: str = None,
+        is_admin: bool = False,
     ) -> dict:
         self._cleanup_old_jobs()
         is_en = str(lang or '').lower().startswith('en')
@@ -739,7 +766,8 @@ class AiController:
                 try:
                     cfg = self._get_db_config_map()
                     reply_text, tool_calls, engine_label = self._run_vllm_local_agent(
-                        user_message, history_messages, cfg, model_override=model_override, lang=lang
+                        user_message, history_messages, cfg,
+                        model_override=model_override, lang=lang, is_admin=is_admin,
                     )
 
                     # 儲存 AI 回覆至資料庫

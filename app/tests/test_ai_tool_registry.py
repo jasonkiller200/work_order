@@ -3,19 +3,27 @@ from unittest.mock import patch
 
 from app.ai.service import TOOL_DISPATCH, TOOL_HANDLERS
 from app.ai.tool_registry import (
+    ADMIN_TOOL_NAMES,
     OPENAI_TOOLS_SCHEMA,
     VLLM_TOOL_SPECS,
     build_tool_dispatch,
+    get_vllm_tools_schema,
+    is_admin_tool_allowed,
 )
 
 
 class AiToolRegistryTests(unittest.TestCase):
     def test_schema_and_dispatch_share_registry_names(self):
         schema_names = [item['function']['name'] for item in OPENAI_TOOLS_SCHEMA]
-        registry_names = [spec.name for spec in VLLM_TOOL_SPECS]
+        registry_names = [
+            spec.name
+            for spec in VLLM_TOOL_SPECS
+            if not spec.admin
+        ]
 
         self.assertEqual(schema_names, registry_names)
-        self.assertEqual(set(registry_names), set(TOOL_DISPATCH))
+        self.assertTrue(set(registry_names).issubset(set(TOOL_DISPATCH)))
+        self.assertTrue(ADMIN_TOOL_NAMES.issubset(set(TOOL_DISPATCH)))
 
     def test_dispatch_preserves_defaults_and_boolean_conversion(self):
         calls = []
@@ -46,6 +54,27 @@ class AiToolRegistryTests(unittest.TestCase):
     def test_actual_handler_map_contains_every_registry_handler(self):
         handler_names = {spec.handler_name for spec in VLLM_TOOL_SPECS}
         self.assertEqual(handler_names, set(TOOL_HANDLERS))
+
+    def test_admin_schema_is_not_public(self):
+        public_names = {
+            item['function']['name']
+            for item in get_vllm_tools_schema(is_admin=False)
+        }
+        admin_names = {
+            item['function']['name']
+            for item in get_vllm_tools_schema(is_admin=True)
+        }
+
+        self.assertEqual(ADMIN_TOOL_NAMES, {
+            'get_component_requirements',
+            'get_part_drawing_mappings',
+            'get_users',
+            'get_admin_analytics',
+        })
+        self.assertTrue(ADMIN_TOOL_NAMES.isdisjoint(public_names))
+        self.assertTrue(ADMIN_TOOL_NAMES.issubset(admin_names))
+        self.assertTrue(is_admin_tool_allowed('get_users', True))
+        self.assertFalse(is_admin_tool_allowed('get_users', False))
 
     def test_dispatch_attaches_source_freshness_and_completeness(self):
         def handler(**kwargs):

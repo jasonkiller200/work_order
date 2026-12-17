@@ -25,6 +25,7 @@ class ToolSpec:
     source: str
     sources: tuple[str, ...]
     truncated: bool = False
+    admin: bool = False
 
 
 _SCHEMA_BY_NAME = {
@@ -151,6 +152,61 @@ VLLM_TOOL_SPECS = (
         sources=('external', 'db'),
     ),
     ToolSpec(
+        name='get_component_requirements',
+        handler_name='tool_get_component_requirements',
+        arguments=(
+            ToolArgument('search', ''),
+            ToolArgument('page', 1),
+            ToolArgument('per_page', 50),
+        ),
+        schema=_SCHEMA_BY_NAME['get_component_requirements'],
+        source='db',
+        sources=('db',),
+        admin=True,
+    ),
+    ToolSpec(
+        name='get_part_drawing_mappings',
+        handler_name='tool_get_part_drawing_mappings',
+        arguments=(
+            ToolArgument('search', ''),
+            ToolArgument('page', 1),
+            ToolArgument('per_page', 50),
+        ),
+        schema=_SCHEMA_BY_NAME['get_part_drawing_mappings'],
+        source='db',
+        sources=('db',),
+        admin=True,
+    ),
+    ToolSpec(
+        name='get_users',
+        handler_name='tool_get_users',
+        arguments=(
+            ToolArgument('search', ''),
+            ToolArgument('role', ''),
+            ToolArgument('status', 'all'),
+            ToolArgument('page', 1),
+            ToolArgument('per_page', 50),
+        ),
+        schema=_SCHEMA_BY_NAME['get_users'],
+        source='db',
+        sources=('db',),
+        admin=True,
+    ),
+    ToolSpec(
+        name='get_admin_analytics',
+        handler_name='tool_get_admin_analytics',
+        arguments=(
+            ToolArgument('section', 'dashboard'),
+            ToolArgument('date_from', ''),
+            ToolArgument('date_to', ''),
+            ToolArgument('limit', 50),
+        ),
+        schema=_SCHEMA_BY_NAME['get_admin_analytics'],
+        source='db',
+        sources=('db',),
+        admin=True,
+    ),
+    ToolSpec(
         name='get_order_specs',
         handler_name='tool_get_order_specs',
         arguments=(ToolArgument('order_id', ''),),
@@ -187,9 +243,24 @@ VLLM_TOOL_SPECS = (
 )
 
 
-def get_vllm_tools_schema() -> list[dict]:
-    """Return vLLM tool schemas in registry order."""
-    return [spec.schema for spec in VLLM_TOOL_SPECS]
+def get_vllm_tools_schema(is_admin: bool = False) -> list[dict]:
+    """Return public or admin-enabled vLLM tool schemas."""
+    return [
+        spec.schema
+        for spec in VLLM_TOOL_SPECS
+        if is_admin or not spec.admin
+    ]
+
+
+ADMIN_TOOL_NAMES = {
+    spec.name
+    for spec in VLLM_TOOL_SPECS
+    if spec.admin
+}
+
+
+def is_admin_tool_allowed(tool_name: str, is_admin: bool) -> bool:
+    return tool_name not in ADMIN_TOOL_NAMES or bool(is_admin)
 
 
 def build_tool_dispatch(handler_map: dict[str, Callable[..., Any]]) -> dict[str, Callable]:
@@ -254,4 +325,4 @@ def build_tool_dispatch(handler_map: dict[str, Callable[..., Any]]) -> dict[str,
     return dispatch
 
 
-OPENAI_TOOLS_SCHEMA = get_vllm_tools_schema()
+OPENAI_TOOLS_SCHEMA = get_vllm_tools_schema(is_admin=False)

@@ -73,6 +73,7 @@ def api_start_chat():
         model_override=body.get('model'),
         lang=body.get('lang') or 'zh',
         ip_address=client_ip,
+        is_admin=session.get('role') == 'admin',
     )
     return jsonify({'success': True, **result})
 
@@ -89,7 +90,7 @@ def api_job_status(job_id):
 @ai_bp.route('/api/ai/config', methods=['GET'])
 def api_get_config():
     status = ai_controller.get_config_status()
-    status['is_admin'] = bool(session.get('logged_in', False))
+    status['is_admin'] = session.get('role') == 'admin'
     return jsonify({'success': True, 'config': status})
 
 
