@@ -103,7 +103,7 @@ def _verify_answer_entities(reply_text: str, evidence: list, user_message: str) 
     blob_parts = [str(user_message or ''), time.strftime('%Y-%m-%d')]
     for ev in (evidence or []):
         if isinstance(ev.get('result'), (dict, list)):
-            blob_parts.append(json.dumps(ev.get('result'), ensure_ascii=False))
+            blob_parts.append(json.dumps(ev.get('result'), ensure_ascii=False, default=str))
     blob = '\n'.join(blob_parts)
 
     violations = []

@@ -4,6 +4,7 @@ from datetime import datetime
 from unittest.mock import patch
 
 from app.ai.service import TOOL_DISPATCH, TOOL_HANDLERS
+from app.ai.guards import _verify_answer_entities
 from app.ai.tool_registry import (
     ADMIN_TOOL_NAMES,
     OPENAI_TOOLS_SCHEMA,
@@ -210,6 +211,24 @@ class AiToolRegistryTests(unittest.TestCase):
             result['details'][0]['需求日期'],
             '2026-12-20T10:30:00',
         )
+
+    def test_answer_verification_serializes_datetime_evidence(self):
+        evidence = [{
+            'name': 'get_order_specs',
+            'args': {'order_id': '100003884'},
+            'result': {
+                '工單號碼': '100003884',
+                '生產結束': datetime(2027, 1, 12),
+            },
+        }]
+
+        violations = _verify_answer_entities(
+            '工單 100003884 出貨日 2027-01-12',
+            evidence,
+            '工單 100003884 出貨日',
+        )
+
+        self.assertEqual(violations, [])
 
 
 if __name__ == '__main__':
