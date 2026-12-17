@@ -101,6 +101,8 @@ def tool_get_order_specs(order_id: str) -> dict:
     raw_specs = specs_map.get(oid, [])
     summary_info = order_summary_map.get(oid, {})
     order_mats = order_details_map.get(oid, [])
+    note_cache = cache_manager.get_order_note_cache()
+    note_info = note_cache.get(oid, {})
 
     # 同步查詢 MES 看板即時狀態（若該工單在 MES 看板中）
     mes_info = None
@@ -145,6 +147,22 @@ def tool_get_order_specs(order_id: str) -> dict:
     # 缺料需求行按料號聚合（與工單總表「缺料筆數」口徑一致：同料號多行需求只算 1 筆）
     shortage_mats = _aggregate_shortage_by_material(order_mats)
 
+    material_details = [
+        {
+            '物料': m.get('物料', ''),
+            '物料說明': m.get('物料說明', ''),
+            '需求數量': m.get('需求數量 (EINHEIT)', 0),
+            '領料數量': m.get('領料數量 (EINHEIT)', 0),
+            '未結數量': m.get('未結數量 (EINHEIT)', 0),
+            '需求日期': m.get('需求日期', ''),
+            '未限制庫存': m.get('unrestricted_stock', 0),
+            '品檢中庫存': m.get('inspection_stock', 0),
+            '訂單缺料': m.get('order_shortage', 0),
+        }
+        for m in order_mats
+    ]
+    material_details.sort(key=lambda x: (str(x.get('需求日期') or '9999-12-31'), str(x.get('物料') or '')))
+
     result = {
         '工單號碼': oid,
         '工單基本資訊': {
@@ -157,6 +175,11 @@ def tool_get_order_specs(order_id: str) -> dict:
             '廠別': summary_info.get('廠別') or (mes_info or {}).get('廠區', ''),
             '機械外包': summary_info.get('機械外包', ''),
             '電控外包': summary_info.get('電控外包', ''),
+            '噴漆外包': summary_info.get('噴漆外包', ''),
+            '鏟花外包': summary_info.get('鏟花外包', ''),
+            '捆包外包': summary_info.get('捆包外包', ''),
+            '訂單備註': note_info.get('note') or '',
+            '規格版本': note_info.get('version') or '',
         },
         'MES生產追蹤狀態': mes_info or '此工單目前不在 MES 追蹤看板中',
         '規格特性總數': len(formatted_specs),
@@ -164,6 +187,8 @@ def tool_get_order_specs(order_id: str) -> dict:
         '工單缺料項數': len(shortage_mats),
         '缺料統計口徑': '按料號去重（與工單總表「缺料筆數」一致；同料號多行需求只算 1 筆）',
         '工單缺料料號明細': shortage_mats,
+        '物料需求總筆數': len(material_details),
+        '物料需求明細_前25筆': material_details[:25],
     }
 
     # 對應工單（半品總表，與工單統計頁同源；5 分鐘快取）

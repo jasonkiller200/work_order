@@ -1,0 +1,177 @@
+# -*- coding: utf-8 -*-
+"""vLLM ToolSpec registry and dispatch builder."""
+
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from app.ai.config import _get_cache_source_metadata
+from app.ai.prompts import OPENAI_TOOLS_SCHEMA
+from app.utils.helpers import get_taiwan_time
+
+
+@dataclass(frozen=True)
+class ToolArgument:
+    name: str
+    default: Any = None
+    boolean: bool = False
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    handler_name: str
+    arguments: tuple[ToolArgument, ...]
+    schema: dict
+    source: str
+    sources: tuple[str, ...]
+    truncated: bool = False
+
+
+_SCHEMA_BY_NAME = {
+    item['function']['name']: item
+    for item in OPENAI_TOOLS_SCHEMA
+}
+
+
+VLLM_TOOL_SPECS = (
+    ToolSpec(
+        name='get_shortage_summary',
+        handler_name='tool_get_shortage_summary',
+        arguments=(
+            ToolArgument('dashboard_type', 'main'),
+            ToolArgument('buyer'),
+        ),
+        schema=_SCHEMA_BY_NAME['get_shortage_summary'],
+        source='cache',
+        sources=('cache',),
+        truncated=True,
+    ),
+    ToolSpec(
+        name='get_material_detail',
+        handler_name='tool_get_material_detail',
+        arguments=(ToolArgument('material_id', ''),),
+        schema=_SCHEMA_BY_NAME['get_material_detail'],
+        source='cache',
+        sources=('cache', 'db'),
+        truncated=True,
+    ),
+    ToolSpec(
+        name='get_two_week_list',
+        handler_name='tool_get_two_week_list',
+        arguments=(ToolArgument('buyer'),),
+        schema=_SCHEMA_BY_NAME['get_two_week_list'],
+        source='cache',
+        sources=('cache',),
+        truncated=True,
+    ),
+    ToolSpec(
+        name='get_inspection_list',
+        handler_name='tool_get_inspection_list',
+        arguments=(ToolArgument('buyer'),),
+        schema=_SCHEMA_BY_NAME['get_inspection_list'],
+        source='cache',
+        sources=('cache',),
+        truncated=True,
+    ),
+    ToolSpec(
+        name='search_procurement',
+        handler_name='tool_search_procurement',
+        arguments=(ToolArgument('keyword', ''),),
+        schema=_SCHEMA_BY_NAME['search_procurement'],
+        source='cache',
+        sources=('cache',),
+        truncated=True,
+    ),
+    ToolSpec(
+        name='get_order_specs',
+        handler_name='tool_get_order_specs',
+        arguments=(ToolArgument('order_id', ''),),
+        schema=_SCHEMA_BY_NAME['get_order_specs'],
+        source='cache',
+        sources=('cache', 'mes', 'semi_table'),
+    ),
+    ToolSpec(
+        name='search_orders_by_spec',
+        handler_name='tool_search_orders_by_spec',
+        arguments=(
+            ToolArgument('spec_keyword', ''),
+            ToolArgument('value_keyword'),
+            ToolArgument('exclude', False, boolean=True),
+        ),
+        schema=_SCHEMA_BY_NAME['search_orders_by_spec'],
+        source='cache',
+        sources=('cache',),
+        truncated=True,
+    ),
+    ToolSpec(
+        name='query_mes_orders',
+        handler_name='tool_query_mes_orders',
+        arguments=(
+            ToolArgument('plant', 'all'),
+            ToolArgument('keyword'),
+            ToolArgument('status_filter', 'all'),
+        ),
+        schema=_SCHEMA_BY_NAME['query_mes_orders'],
+        source='mes',
+        sources=('mes',),
+        truncated=True,
+    ),
+)
+
+
+def get_vllm_tools_schema() -> list[dict]:
+    """Return vLLM tool schemas in registry order."""
+    return [spec.schema for spec in VLLM_TOOL_SPECS]
+
+
+def build_tool_dispatch(handler_map: dict[str, Callable[..., Any]]) -> dict[str, Callable]:
+    """Build dispatch from the registry and actual tool handlers."""
+    missing = [
+        spec.handler_name
+        for spec in VLLM_TOOL_SPECS
+        if spec.handler_name not in handler_map
+    ]
+    if missing:
+        raise RuntimeError(f'缺少 ToolSpec handler: {", ".join(missing)}')
+
+    dispatch = {}
+    for spec in VLLM_TOOL_SPECS:
+        handler = handler_map[spec.handler_name]
+
+        def invoke(args: dict | None, *, _spec=spec, _handler=handler):
+            args = args or {}
+            kwargs = {}
+            for argument in _spec.arguments:
+                value = args.get(argument.name, argument.default)
+                if argument.boolean:
+                    value = bool(value)
+                kwargs[argument.name] = value
+            result = _handler(**kwargs)
+            if not isinstance(result, dict):
+                return result
+
+            result = dict(result)
+            has_error = bool(result.get('error'))
+            cache_meta = _get_cache_source_metadata()
+            source = cache_meta['source'] if _spec.source == 'cache' else _spec.source
+            as_of = cache_meta['as_of'] if _spec.source == 'cache' else get_taiwan_time().isoformat()
+            freshness = cache_meta['freshness'] if _spec.source == 'cache' else 'fresh'
+            if has_error:
+                freshness = 'unknown'
+
+            result.update({
+                'source': source,
+                'sources': list(_spec.sources),
+                'as_of': as_of,
+                'freshness': freshness,
+                'truncated': _spec.truncated,
+                'complete': not _spec.truncated and not has_error,
+                'error_code': 'tool_error' if has_error else None,
+            })
+            return result
+
+        dispatch[spec.name] = invoke
+    return dispatch
+
+
+OPENAI_TOOLS_SCHEMA = get_vllm_tools_schema()

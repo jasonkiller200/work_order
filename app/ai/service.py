@@ -18,41 +18,22 @@ from app.ai.guards import (
     _verify_answer_entities, _order_confusion_guard_error, _sanitize_history_for_llm,
     _pre_query_order, _apply_pre_query_pinning,
 )
-from app.ai.prompts import OPENAI_TOOLS_SCHEMA, get_system_prompt, _build_cli_stateless_prompt
+from app.ai.prompts import get_system_prompt, _build_cli_stateless_prompt
+from app.ai.tool_registry import OPENAI_TOOLS_SCHEMA, build_tool_dispatch
 from app.ai.usage_stats import get_usage_analytics
 
 
-TOOL_DISPATCH = {
-    'get_shortage_summary': lambda args: tool_get_shortage_summary(
-        dashboard_type=args.get('dashboard_type', 'main'),
-        buyer=args.get('buyer'),
-    ),
-    'get_material_detail': lambda args: tool_get_material_detail(
-        material_id=args.get('material_id', ''),
-    ),
-    'get_two_week_list': lambda args: tool_get_two_week_list(
-        buyer=args.get('buyer'),
-    ),
-    'get_inspection_list': lambda args: tool_get_inspection_list(
-        buyer=args.get('buyer'),
-    ),
-    'search_procurement': lambda args: tool_search_procurement(
-        keyword=args.get('keyword', ''),
-    ),
-    'get_order_specs': lambda args: tool_get_order_specs(
-        order_id=args.get('order_id', ''),
-    ),
-    'search_orders_by_spec': lambda args: tool_search_orders_by_spec(
-        spec_keyword=args.get('spec_keyword', ''),
-        value_keyword=args.get('value_keyword'),
-        exclude=bool(args.get('exclude', False)),
-    ),
-    'query_mes_orders': lambda args: tool_query_mes_orders(
-        plant=args.get('plant', 'all'),
-        keyword=args.get('keyword'),
-        status_filter=args.get('status_filter', 'all'),
-    ),
+TOOL_HANDLERS = {
+    'tool_get_shortage_summary': tool_get_shortage_summary,
+    'tool_get_material_detail': tool_get_material_detail,
+    'tool_get_two_week_list': tool_get_two_week_list,
+    'tool_get_inspection_list': tool_get_inspection_list,
+    'tool_search_procurement': tool_search_procurement,
+    'tool_get_order_specs': tool_get_order_specs,
+    'tool_search_orders_by_spec': tool_search_orders_by_spec,
+    'tool_query_mes_orders': tool_query_mes_orders,
 }
+TOOL_DISPATCH = build_tool_dispatch(TOOL_HANDLERS)
 
 
 # ---------------------------------------------------------------------------

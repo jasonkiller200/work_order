@@ -73,6 +73,13 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 AI_EMPTY_WORKDIR = _PROJECT_ROOT / 'scratch' / 'ai_chat_ws'
 AI_EMPTY_WORKDIR.mkdir(parents=True, exist_ok=True)
 
+_cache_source_meta_lock = threading.Lock()
+_cache_source_meta = {
+    'source': 'cache',
+    'as_of': None,
+    'freshness': 'fresh',
+}
+
 DEFAULT_AGY_PATH = r'C:\Users\ralf\AppData\Local\agy\bin\agy.exe'
 DEFAULT_VLLM_BASE_URL = 'http://192.168.7.22:8001/v1'
 DEFAULT_VLLM_MODEL = '/home/jason/models/Qwen3.8-27B-AWQ-INT4'
@@ -122,6 +129,11 @@ def _get_cache_or_snapshot() -> dict:
     """優先取線上雙緩衝記憶體快取；若剛啟動尚未載入完，嘗試讀最新 snapshot 檔作為唯讀備援"""
     data = cache_manager.get_current_data()
     if data:
+        _set_cache_source_metadata(
+            source='cache',
+            as_of=get_taiwan_time().isoformat(),
+            freshness='fresh',
+        )
         return data
     snap_dir = _PROJECT_ROOT / 'snapshots'
     if snap_dir.is_dir():
@@ -129,9 +141,33 @@ def _get_cache_or_snapshot() -> dict:
         for snap in snaps[:1]:
             try:
                 with open(snap, 'r', encoding='utf-8') as f:
+                    _set_cache_source_metadata(
+                        source='snapshot',
+                        as_of=datetime.fromtimestamp(snap.stat().st_mtime).isoformat(),
+                        freshness='stale',
+                    )
                     return json.load(f)
             except Exception:
                 pass
+    _set_cache_source_metadata(
+        source='unknown',
+        as_of=None,
+        freshness='unknown',
+    )
     return {}
+
+
+def _set_cache_source_metadata(source: str, as_of: str | None, freshness: str) -> None:
+    with _cache_source_meta_lock:
+        _cache_source_meta.update({
+            'source': source,
+            'as_of': as_of,
+            'freshness': freshness,
+        })
+
+
+def _get_cache_source_metadata() -> dict:
+    with _cache_source_meta_lock:
+        return dict(_cache_source_meta)
 
 
