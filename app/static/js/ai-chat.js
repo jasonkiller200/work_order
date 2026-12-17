@@ -26,14 +26,10 @@
       resizeTitle: '拖曳縮放視窗大小',
       engineLabel: '本機瀏覽器引擎：',
       engineOpts: {
-        vllm_local: '本地 Qwen3.8-27B (vLLM 預設・極速併發)',
-        cli: 'Antigravity CLI (Gemini 3.8 Flash 免金鑰)',
-        sdk: 'Gemini SDK (API Key)'
+        vllm_local: '本地 Qwen3.8-27B (vLLM)'
       },
       engineBadges: {
-        vllm_local: '引擎：本地 Qwen3.8-27B (vLLM)',
-        cli: '引擎：Antigravity CLI (Gemini 3.8 Flash)',
-        sdk: '引擎：Gemini SDK'
+        vllm_local: '引擎：本地 Qwen3.8-27B (vLLM)'
       },
       saveGlobalBtn: '💾 設為全廠預設引擎 (管理員)',
       saveGlobalOk: '已將「{eng}」設為全廠預設引擎！',
@@ -75,14 +71,10 @@
       resizeTitle: 'Drag to resize window',
       engineLabel: 'Browser Engine:',
       engineOpts: {
-        vllm_local: 'Local Qwen3.8-27B (vLLM Default · Fast)',
-        cli: 'Antigravity CLI (Gemini 3.8 Flash Keyless)',
-        sdk: 'Gemini SDK (API Key)'
+        vllm_local: 'Local Qwen3.8-27B (vLLM)'
       },
       engineBadges: {
-        vllm_local: 'Engine: Local Qwen3.8-27B (vLLM)',
-        cli: 'Engine: Antigravity CLI (Gemini 3.8 Flash)',
-        sdk: 'Engine: Gemini SDK'
+        vllm_local: 'Engine: Local Qwen3.8-27B (vLLM)'
       },
       saveGlobalBtn: '💾 Set as Plant Default Engine (Admin)',
       saveGlobalOk: 'Set "{eng}" as the plant-wide default engine!',
@@ -317,8 +309,6 @@
       '<label for="hf-ai-engine-select" id="hf-ai-engine-label"></label>' +
       '<select id="hf-ai-engine-select" style="flex:1 1 auto;width:auto;">' +
       '<option value="vllm_local"></option>' +
-      '<option value="cli"></option>' +
-      '<option value="sdk"></option>' +
       '</select>' +
       '</div>' +
       '<div class="hf-ai-settings-row" id="hf-ai-admin-row" style="display:none;">' +
@@ -683,9 +673,6 @@
 
   // ---- 6. API 互動與畫面渲染 ----
   function getActiveEngine() {
-    var local = localStorage.getItem(STORAGE_ENGINE_KEY);
-    if (local) return local;
-    if (state.config && state.config.engine_mode) return state.config.engine_mode;
     return 'vllm_local';
   }
 

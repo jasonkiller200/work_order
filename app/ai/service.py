@@ -89,43 +89,24 @@ class AiController:
 
     def get_config_status(self) -> dict:
         cfg = self._get_db_config_map()
-        raw_key = cfg.get('gemini_api_key', '') or ''
-        masked_key = (raw_key[:4] + '...' + raw_key[-4:]) if len(raw_key) > 8 else ('***' if raw_key else '')
         return {
-            'engine_mode': cfg.get('ai_engine_mode', DEFAULT_ENGINE_MODE),
+            'engine_mode': 'vllm_local',
             'vllm_base_url': cfg.get('vllm_base_url', DEFAULT_VLLM_BASE_URL),
             'vllm_model': cfg.get('vllm_model', DEFAULT_VLLM_MODEL),
-            'cli_model': cfg.get('cli_model', DEFAULT_CLI_MODEL),
-            'sdk_model': cfg.get('sdk_model', DEFAULT_SDK_MODEL),
-            'has_api_key': bool(raw_key.strip()),
-            'api_key_masked': masked_key,
-            'agy_available': os.path.isfile(_resolve_agy_bin()),
-            'available_engines': [
-                {
-                    'id': 'vllm_local',
-                    'name': '本地 Qwen3.8-27B (vLLM 區網併發・預設)',
-                    'model': cfg.get('vllm_model', DEFAULT_VLLM_MODEL),
-                },
-                {
-                    'id': 'cli',
-                    'name': 'Antigravity CLI (Gemini 3.8 Flash 免金鑰)',
-                    'model': cfg.get('cli_model', DEFAULT_CLI_MODEL),
-                },
-                {
-                    'id': 'sdk',
-                    'name': 'Gemini SDK (需設定 API Key)',
-                    'model': cfg.get('sdk_model', DEFAULT_SDK_MODEL),
-                },
-            ],
+            'available_engines': [{
+                'id': 'vllm_local',
+                'name': '本地 Qwen3.8-27B (vLLM 區網併發)',
+                'model': cfg.get('vllm_model', DEFAULT_VLLM_MODEL),
+            }],
         }
 
     def update_config(self, payload: dict) -> dict:
-        allowed_keys = {'ai_engine_mode', 'vllm_base_url', 'vllm_model', 'cli_model', 'sdk_model', 'gemini_api_key'}
+        allowed_keys = {'ai_engine_mode', 'vllm_base_url', 'vllm_model'}
         for k, v in (payload or {}).items():
             if k in allowed_keys and v is not None:
                 val_str = str(v).strip()
-                if k == 'gemini_api_key' and val_str == '__KEEP__':
-                    continue
+                if k == 'ai_engine_mode':
+                    val_str = 'vllm_local'
                 row = AiConfig.query.filter_by(key=k).first()
                 if row:
                     row.value = val_str
@@ -768,38 +749,9 @@ class AiController:
             with app.app_context():
                 try:
                     cfg = self._get_db_config_map()
-                    chosen_engine = (engine_override or cfg.get('ai_engine_mode') or DEFAULT_ENGINE_MODE).strip()
-
-                    reply_text = ''
-                    tool_calls = []
-                    engine_label = ''
-
-                    if chosen_engine == 'vllm_local':
-                        try:
-                            reply_text, tool_calls, engine_label = self._run_vllm_local_agent(
-                                user_message, history_messages, cfg, model_override=model_override, lang=lang
-                            )
-                        except Exception as vllm_err:
-                            app_logger.warning(f'vllm_local 呼叫失敗 ({vllm_err})，自動備援切換至 agy CLI')
-                            reply_text, tool_calls, engine_label = self._run_cli_fallback(
-                                user_message, history_messages, cfg, lang=lang
-                            )
-                            engine_label += ' [vLLM備援]'
-                    elif chosen_engine == 'sdk':
-                        try:
-                            reply_text, tool_calls, engine_label = self._run_sdk_agent(
-                                user_message, history_messages, cfg, model_override=model_override, lang=lang
-                            )
-                        except Exception as sdk_err:
-                            app_logger.warning(f'SDK 呼叫失敗 ({sdk_err})，自動備援切換至 vllm_local')
-                            reply_text, tool_calls, engine_label = self._run_vllm_local_agent(
-                                user_message, history_messages, cfg, lang=lang
-                            )
-                            engine_label += ' [SDK備援]'
-                    else:
-                        reply_text, tool_calls, engine_label = self._run_cli_fallback(
-                            user_message, history_messages, cfg, model_override=model_override, lang=lang
-                        )
+                    reply_text, tool_calls, engine_label = self._run_vllm_local_agent(
+                        user_message, history_messages, cfg, model_override=model_override, lang=lang
+                    )
 
                     # 儲存 AI 回覆至資料庫
                     sess_obj = AiSession.query.filter_by(id=target_session_id).first()

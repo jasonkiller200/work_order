@@ -2,10 +2,10 @@
 """
 AI 採購與訂單規格助手控制器 (app/ai_controller.py)
 
-支援三引擎架構：
-1. vllm_local（預設）：區網 Qwen3.8-27B (http://192.168.7.22:8001/v1)，原生 Function Calling、支援併發
-2. cli：本機 Antigravity CLI (agy.exe) 免金鑰 OAuth 模式，stateless 快照重注入 + 全域鎖
-3. sdk：Gemini API Key 模式（設定金鑰後啟用）
+統一使用 vLLM 引擎：
+vllm_local：區網 Qwen3.8-27B (http://192.168.7.22:8001/v1)，原生 Function Calling、支援併發
+
+CLI 與 SDK 方法保留於舊版相容程式碼，但目前 AI 請求不再使用。
 
 資料原則：
 - 不做向量 RAG（資料每 15 分鐘動態變動）
