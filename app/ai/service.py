@@ -228,7 +228,7 @@ class AiController:
         for oid in order_ids[:2]:
             spec_res = tool_get_order_specs(oid)
             auto_calls.append({'name': 'get_order_specs', 'args': {'order_id': oid}})
-            blocks.append(f"【工單 {oid} 實際系統數據 (規格/MES狀態/缺料)】\n```json\n{json.dumps(spec_res, ensure_ascii=False)}\n```")
+            blocks.append(f"【工單 {oid} 實際系統數據 (規格/MES狀態/缺料)】\n```json\n{json.dumps(spec_res, ensure_ascii=False, default=str)}\n```")
 
         # 2. 檢查是否詢問 MES / 製程 / 進度 / 異況 / 位置 / 廠區
         if any(k in msg_clean for k in ('MES', 'mes', '製程', '進度', '異況', '位置', '一廠', '三廠', '噴漆', '品管')) or any(
@@ -237,7 +237,7 @@ class AiController:
             kw = order_ids[0] if order_ids else None
             mes_res = tool_query_mes_orders(keyword=kw)
             auto_calls.append({'name': 'query_mes_orders', 'args': {'keyword': kw or ''}})
-            blocks.append(f"【MES 生產管理看板實際數據】\n```json\n{json.dumps(mes_res, ensure_ascii=False)}\n```")
+            blocks.append(f"【MES 生產管理看板實際數據】\n```json\n{json.dumps(mes_res, ensure_ascii=False, default=str)}\n```")
 
         # 3. 檢查可能的物料品號
         mat_candidates = [
@@ -248,7 +248,7 @@ class AiController:
             mat_res = tool_get_material_detail(mat_tok)
             if 'error' not in mat_res:
                 auto_calls.append({'name': 'get_material_detail', 'args': {'material_id': mat_tok}})
-                blocks.append(f"【物料 {mat_tok} 實際系統數據】\n```json\n{json.dumps(mat_res, ensure_ascii=False)}\n```")
+                blocks.append(f"【物料 {mat_tok} 實際系統數據】\n```json\n{json.dumps(mat_res, ensure_ascii=False, default=str)}\n```")
 
         # 4. 若仍無匹配且詢問採購/缺料/交期，注入缺料總覽
         if not blocks and (
@@ -257,7 +257,7 @@ class AiController:
         ):
             sum_res = tool_get_shortage_summary('main')
             auto_calls.append({'name': 'get_shortage_summary', 'args': {'dashboard_type': 'main'}})
-            blocks.append(f"【採購儀表板實際總覽數據】\n```json\n{json.dumps(sum_res, ensure_ascii=False)}\n```")
+            blocks.append(f"【採購儀表板實際總覽數據】\n```json\n{json.dumps(sum_res, ensure_ascii=False, default=str)}\n```")
 
         return blocks, auto_calls
 
@@ -369,7 +369,7 @@ class AiController:
                 'role': 'user',
                 'content': (f'[系統預查] 工單 {pq_oid} 已由系統查得，請嚴格以下方 JSON 為準作答。'
                             f'如需再呼叫 get_order_specs，僅能使用工單號 {pq_oid}。\n'
-                            f'{json.dumps(pq_res, ensure_ascii=False)}'),
+                            f'{json.dumps(pq_res, ensure_ascii=False, default=str)}'),
             })
 
         for _round in range(5):
