@@ -14,6 +14,20 @@ def login_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
+def api_login_required(f):
+    """API 寫入操作的登入驗證，未登入時回傳 JSON 401。"""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if not session.get('logged_in'):
+            return jsonify({
+                'success': False,
+                'error': '請先登入才能執行此操作'
+            }), 401
+        return f(*args, **kwargs)
+
+    decorated_function._api_login_required = True
+    return decorated_function
+
 def cache_required(f):
     """快取檢查裝飾器"""
     @wraps(f)

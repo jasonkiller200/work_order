@@ -146,7 +146,7 @@ python app_backup.py
 
 ```python
 # Flask 基本設定
-SECRET_KEY = 'your_super_secret_key'  # 請修改為安全的金鑰
+SECRET_KEY = os.environ.get('SECRET_KEY') or os.urandom(32).hex()
 DEBUG = False
 
 # 伺服器設定
@@ -158,6 +158,9 @@ THREADS = 4
 CACHE_UPDATE_INTERVAL = 1800  # 30 分鐘
 ORDER_NOTE_CACHE_UPDATE_INTERVAL = 3600  # 60 分鐘
 ```
+
+正式環境請預先設定 `SECRET_KEY` 環境變數，使用至少 32 位元的隨機字串。
+未設定時，系統會在每次啟動時產生隨機金鑰；此時重新啟動後既有 session 會失效。
 
 ### 檔案路徑設定 (`app/config/paths.py`)
 

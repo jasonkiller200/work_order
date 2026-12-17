@@ -17,7 +17,7 @@ from app.models.traffic import TrafficDAO
 from app.analytics import store as analytics_store
 # 匯入資料庫模型
 from app.models.database import db, User, Material, PurchaseOrder, PartDrawingMapping, DeliverySchedule, SubstituteNotification, ComponentRequirement
-from app.utils.decorators import cache_required, login_required
+from app.utils.decorators import api_login_required, cache_required, login_required
 from app.utils.helpers import format_date, get_taiwan_time
 
 app_logger = logging.getLogger(__name__)
@@ -426,6 +426,7 @@ def get_buyers_list():
         return jsonify({"error": "一個後端錯誤發生了"}), 500
 
 @api_bp.route('/update_buyer', methods=['POST'])
+@api_login_required
 @cache_required
 def update_buyer():
     """更新物料的採購人員"""
@@ -999,6 +1000,7 @@ def get_delivery(material_id):
         return jsonify({"error": str(e)}), 500
 
 @api_bp.route('/delivery', methods=['POST'])
+@api_login_required
 def save_delivery():
     """儲存交期資訊 (分批)"""
     try:
@@ -1055,6 +1057,7 @@ def save_delivery():
         return jsonify({"success": False, "error": str(e)}), 500
 
 @api_bp.route('/delivery/<int:schedule_id>', methods=['PUT'])
+@api_login_required
 def update_delivery(schedule_id):
     """更新特定交期分批"""
     try:
@@ -1084,6 +1087,7 @@ def update_delivery(schedule_id):
         return jsonify({"success": False, "error": str(e)}), 500
 
 @api_bp.route('/delivery/<int:schedule_id>', methods=['DELETE'])
+@api_login_required
 def delete_delivery(schedule_id):
     """刪除特定交期分批"""
     try:
@@ -1104,6 +1108,7 @@ def delete_delivery(schedule_id):
         return jsonify({"success": False, "error": str(e)}), 500
 
 @api_bp.route('/delivery/<material_id>/clear_overdue', methods=['POST'])
+@api_login_required
 def clear_overdue_delivery(material_id):
     """清除物料過期的交期記錄"""
     try:
@@ -1130,6 +1135,7 @@ def clear_overdue_delivery(material_id):
         return jsonify({"success": False, "error": str(e)}), 500
 
 @api_bp.route('/delivery/batch-clear-overdue', methods=['POST'])
+@api_login_required
 def batch_clear_overdue_deliveries():
     """批量清除所有過期的交期"""
     try:
@@ -1344,6 +1350,7 @@ def search_part_drawing():
 
 
 @api_bp.route('/part-drawing', methods=['POST'])
+@api_login_required
 def add_part_drawing():
     """新增單筆品號-圖號對照"""
     try:
@@ -1390,6 +1397,7 @@ def add_part_drawing():
 
 
 @api_bp.route('/part-drawing/batch', methods=['POST'])
+@api_login_required
 def batch_add_part_drawing():
     """批量新增品號-圖號對照"""
     try:
@@ -1457,6 +1465,7 @@ def batch_add_part_drawing():
 
 
 @api_bp.route('/part-drawing/<part_number>', methods=['PUT'])
+@api_login_required
 def update_part_drawing(part_number):
     """更新品號的圖號"""
     try:
@@ -1495,6 +1504,7 @@ def update_part_drawing(part_number):
 
 
 @api_bp.route('/part-drawing/<part_number>', methods=['DELETE'])
+@api_login_required
 def delete_part_drawing(part_number):
     """刪除品號-圖號對照"""
     try:
@@ -1746,6 +1756,7 @@ def get_purchase_order_buyers():
 
 
 @api_bp.route('/substitute_notification/toggle', methods=['POST'])
+@api_login_required
 def toggle_substitute_notification():
     """切換替代品的通知狀態"""
     try:
@@ -1850,6 +1861,7 @@ def get_component_requirements():
 
 
 @api_bp.route('/component_requirements', methods=['POST'])
+@api_login_required
 def create_component_requirement():
     """新增成品組件需求"""
     try:
@@ -1881,6 +1893,7 @@ def create_component_requirement():
 
 
 @api_bp.route('/component_requirements/<int:id>', methods=['PUT'])
+@api_login_required
 def update_component_requirement(id):
     """更新成品組件需求"""
     try:
@@ -1919,6 +1932,7 @@ def update_component_requirement(id):
 
 
 @api_bp.route('/component_requirements/<int:id>', methods=['DELETE'])
+@api_login_required
 def delete_component_requirement(id):
     """刪除成品組件需求"""
     try:
@@ -1937,6 +1951,7 @@ def delete_component_requirement(id):
 
 
 @api_bp.route('/component_requirements/batch', methods=['POST'])
+@api_login_required
 def batch_import_component_requirements():
     """批量匯入成品組件需求"""
     try:
@@ -2194,6 +2209,7 @@ def get_batch_shortage_details():
 # ========================================
 
 @api_bp.route('/sync/delivery-to-excel', methods=['POST'])
+@api_login_required
 def sync_delivery_to_excel():
     """
     將系統中的交期資料同步到外部 Excel 檔案

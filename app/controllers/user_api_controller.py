@@ -5,7 +5,7 @@ import logging
 from flask import Blueprint, jsonify, request
 from werkzeug.security import generate_password_hash, check_password_hash
 from app.models.database import db, User
-from app.utils.decorators import login_required
+from app.utils.decorators import api_login_required
 from app.utils.helpers import get_taiwan_time
 
 app_logger = logging.getLogger(__name__)
@@ -14,7 +14,7 @@ user_api_bp = Blueprint('user_api', __name__, url_prefix='/api')
 
 
 @user_api_bp.route('/users', methods=['GET'])
-@login_required
+@api_login_required
 def get_users():
     """取得使用者列表"""
     try:
@@ -70,7 +70,7 @@ def get_users():
 
 
 @user_api_bp.route('/users/<user_id>', methods=['GET'])
-@login_required
+@api_login_required
 def get_user(user_id):
     """取得單一使用者"""
     try:
@@ -96,7 +96,7 @@ def get_user(user_id):
 
 
 @user_api_bp.route('/users', methods=['POST'])
-@login_required
+@api_login_required
 def create_user():
     """新增使用者"""
     try:
@@ -140,7 +140,7 @@ def create_user():
 
 
 @user_api_bp.route('/users/<user_id>', methods=['PUT'])
-@login_required
+@api_login_required
 def update_user(user_id):
     """更新使用者"""
     try:
@@ -179,7 +179,7 @@ def update_user(user_id):
 
 
 @user_api_bp.route('/users/<user_id>/toggle-active', methods=['POST'])
-@login_required
+@api_login_required
 def toggle_user_active(user_id):
     """切換使用者啟用狀態"""
     try:
@@ -205,7 +205,7 @@ def toggle_user_active(user_id):
 
 
 @user_api_bp.route('/users/<user_id>/reset-password', methods=['POST'])
-@login_required
+@api_login_required
 def reset_user_password(user_id):
     """重設使用者密碼"""
     try:
@@ -232,7 +232,7 @@ def reset_user_password(user_id):
 
 
 @user_api_bp.route('/users/<user_id>', methods=['DELETE'])
-@login_required
+@api_login_required
 def delete_user(user_id):
     """刪除使用者"""
     try:

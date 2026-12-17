@@ -10,7 +10,8 @@ class Config:
     """Flask 應用程式設定"""
     
     # Flask 基本設定
-    SECRET_KEY = 'your_super_secret_key'  # 在實際應用中，請使用更安全的金鑰並從環境變數中讀取
+    # 未設定環境變數時，使用每次啟動隨機產生的金鑰；正式環境請固定設定 SECRET_KEY。
+    SECRET_KEY = os.environ.get('SECRET_KEY') or os.urandom(32).hex()
     DEBUG = False
     
     # 伺服器設定
