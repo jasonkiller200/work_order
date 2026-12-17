@@ -228,6 +228,27 @@ OPENAI_TOOLS_SCHEMA = [
     {
         'type': 'function',
         'function': {
+            'name': 'get_finished_work_order_requirements',
+            'description': '查詢成品工單的基本資訊與組件物料需求，包含客戶、機型、訂單號、出貨日、廠別、需求量、庫存、缺料、需求日、採購人員與預計交期。',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'order_id': {
+                        'type': 'string',
+                        'description': '1開頭的9碼成品工單號碼',
+                    },
+                    'filter_components': {
+                        'type': 'boolean',
+                        'description': '是否依成品組件需求資料庫過濾，預設 true',
+                    },
+                },
+                'required': ['order_id'],
+            },
+        },
+    },
+    {
+        'type': 'function',
+        'function': {
             'name': 'get_work_order_shortage_details',
             'description': '查詢指定工單的物料缺料明細，包含物料、需求量、庫存、缺料、需求日、採購人員、交期與成品出貨日。',
             'parameters': {
@@ -334,6 +355,7 @@ BASE_SYSTEM_PROMPT_ZH = """你是哈特佛（Hartford / 協鴻工業）「生產
 6. 工具選用指引：
    - 詢問未結案採購單、採購單號、採購人員、供應商、未結數量、更新交期、分批交期或維護時間 → 呼叫 `get_open_purchase_orders`。
    - 詢問工單統計列表、成品／半品工單缺料筆數、廠別、客戶、出貨日或工單缺料明細 → 呼叫 `get_work_order_statistics` 或 `get_work_order_shortage_details`。
+   - 詢問成品工單組件物料需求、可用庫存、組件缺料、需求日、採購人員或預計交期 → 呼叫 `get_finished_work_order_requirements`。
    - 詢問某張 9 碼工單（如 `100003884`）的規格、主軸、控制器、CTS、對應半品/成品工單，或該單狀態 → 呼叫 `get_order_specs`。
    - 詢問「哪些工單有/沒有某規格」（如「哪些單沒有 CTS」、「列出 7.5KW 主軸工單」）→ 呼叫 `search_orders_by_spec`（若問「沒有」請設 `exclude=true`）。
    - 詢問 **MES 生產管理看板**（如一廠/三廠工單、目前製程、標準製程、製程進度 Delay/On Time、異況、機台位置）→ 呼叫 `query_mes_orders`。
@@ -353,6 +375,7 @@ Please strictly follow this **Zero Hallucination & Strict Grounding Policy**:
 6. Tool Selection:
    - Open purchase orders, PO numbers, buyer, supplier, outstanding quantity, updated delivery date, delivery batches, or maintenance time → call `get_open_purchase_orders`.
    - Work order statistics, semi/finished shortage counts, factory, customer, shipment date, or work order shortage details → call `get_work_order_statistics` or `get_work_order_shortage_details`.
+   - Finished work order component requirements, available stock, component shortages, demand dates, buyers, or delivery dates → call `get_finished_work_order_requirements`.
    - Specific 9-digit work order (e.g., `100003884`) specs, corresponding semi-finished/finished work orders, or status → call `get_order_specs`.
    - Filtering work orders by spec (e.g., "Which orders don't have CTS?", "List all 7.5KW spindle orders") → call `search_orders_by_spec` (set `exclude=true` for negative queries).
    - **MES Production Management** (Plant 1 / Plant 3 work orders, standard process, current process, Delay/On Time progress, abnormal count, MES shortage, machine location) → call `query_mes_orders`.

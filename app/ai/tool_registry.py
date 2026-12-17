@@ -126,6 +126,17 @@ VLLM_TOOL_SPECS = (
         sources=('cache', 'db'),
     ),
     ToolSpec(
+        name='get_finished_work_order_requirements',
+        handler_name='tool_get_finished_work_order_requirements',
+        arguments=(
+            ToolArgument('order_id', ''),
+            ToolArgument('filter_components', True, boolean=True),
+        ),
+        schema=_SCHEMA_BY_NAME['get_finished_work_order_requirements'],
+        source='cache',
+        sources=('cache', 'db'),
+    ),
+    ToolSpec(
         name='get_order_specs',
         handler_name='tool_get_order_specs',
         arguments=(ToolArgument('order_id', ''),),

@@ -312,6 +312,57 @@ def tool_get_work_order_shortage_details(
     }
 
 
+def tool_get_finished_work_order_requirements(
+    order_id: str,
+    filter_components: bool = True,
+) -> dict:
+    """查詢成品工單基本資訊與組件物料需求（來源：cache + DB）。"""
+    oid = re.sub(r'\D', '', str(order_id or '').strip())
+    if not oid or not oid.startswith('1'):
+        return {'error': '請提供1開頭的成品工單號碼'}
+
+    data = _get_cache_or_snapshot()
+    if not data:
+        return {'error': '系統快取尚未載入'}
+
+    summary_info = (data.get('order_summary_map') or {}).get(oid, {})
+    detail_result = tool_get_work_order_shortage_details(
+        oid,
+        order_type='finished',
+        filter_components=bool(filter_components),
+    )
+    if detail_result.get('error'):
+        return detail_result
+
+    details = detail_result.get('缺料明細') or []
+    total = len(details)
+    shortage_count = detail_result.get('缺料筆數', 0)
+    satisfy_count = total - shortage_count
+    satisfy_ratio = round(satisfy_count / total * 100) if total else 100
+
+    if not summary_info and not details:
+        return {'error': f'找不到成品工單 {oid} 的基本資訊或組件需求'}
+
+    return {
+        '工單號碼': oid,
+        '工單基本資訊': {
+            '客戶': summary_info.get('下單客戶名稱', ''),
+            '訂單號碼': summary_info.get('訂單號碼', ''),
+            '機型': summary_info.get('物料說明', ''),
+            '生產開始': summary_info.get('生產開始', ''),
+            '成品出貨日': summary_info.get('生產結束', ''),
+            '廠別': summary_info.get('廠別', ''),
+        },
+        '組件物料總筆數': total,
+        '組件缺料筆數': shortage_count,
+        '組件充足筆數': satisfy_count,
+        '組件充足率': satisfy_ratio,
+        '組件物料需求': details,
+        'truncated': False,
+        'complete': True,
+    }
+
+
 def tool_search_orders_by_spec(spec_keyword: str, value_keyword: str = None, exclude: bool = False) -> dict:
     """
     6. 反向/條件規格篩選（取代向量 RAG，直接於記憶體對 specs_map 結構化過濾）
