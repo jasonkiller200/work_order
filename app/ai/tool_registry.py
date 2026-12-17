@@ -137,6 +137,20 @@ VLLM_TOOL_SPECS = (
         sources=('cache', 'db'),
     ),
     ToolSpec(
+        name='get_allocated_shortage',
+        handler_name='tool_get_allocated_shortage',
+        arguments=(
+            ToolArgument('order_type', 'all'),
+            ToolArgument('search', ''),
+            ToolArgument('buyer', ''),
+            ToolArgument('page', 1),
+            ToolArgument('per_page', 100),
+        ),
+        schema=_SCHEMA_BY_NAME['get_allocated_shortage'],
+        source='external',
+        sources=('external', 'db'),
+    ),
+    ToolSpec(
         name='get_order_specs',
         handler_name='tool_get_order_specs',
         arguments=(ToolArgument('order_id', ''),),
@@ -207,9 +221,19 @@ def build_tool_dispatch(handler_map: dict[str, Callable[..., Any]]) -> dict[str,
             result = dict(result)
             has_error = bool(result.get('error'))
             cache_meta = _get_cache_source_metadata()
-            source = cache_meta['source'] if _spec.source == 'cache' else _spec.source
-            as_of = cache_meta['as_of'] if _spec.source == 'cache' else get_taiwan_time().isoformat()
-            freshness = cache_meta['freshness'] if _spec.source == 'cache' else 'fresh'
+            source = result.get(
+                'source',
+                cache_meta['source'] if _spec.source == 'cache' else _spec.source,
+            )
+            as_of = result.get(
+                'as_of',
+                cache_meta['as_of'] if _spec.source == 'cache' else get_taiwan_time().isoformat(),
+            )
+            freshness = result.get(
+                'freshness',
+                cache_meta['freshness'] if _spec.source == 'cache' else 'fresh',
+            )
+            sources = result.get('sources', list(_spec.sources))
             if has_error:
                 freshness = 'unknown'
 
@@ -217,7 +241,7 @@ def build_tool_dispatch(handler_map: dict[str, Callable[..., Any]]) -> dict[str,
             complete = result.get('complete', not truncated and not has_error)
             result.update({
                 'source': source,
-                'sources': list(_spec.sources),
+                'sources': sources,
                 'as_of': as_of,
                 'freshness': freshness,
                 'truncated': truncated,

@@ -120,6 +120,29 @@ class AiToolRegistryTests(unittest.TestCase):
         self.assertEqual(result['sources'], ['db'])
         self.assertEqual(result['freshness'], 'fresh')
 
+    def test_dispatch_preserves_external_stale_metadata(self):
+        def handler(**kwargs):
+            return {
+                'source': 'external',
+                'sources': ['external', 'db'],
+                'as_of': '2026-12-17T20:00:00',
+                'freshness': 'stale',
+                'truncated': False,
+                'complete': True,
+            }
+
+        handlers = {
+            spec.handler_name: handler
+            for spec in VLLM_TOOL_SPECS
+        }
+        dispatch = build_tool_dispatch(handlers)
+        result = dispatch['get_allocated_shortage']({})
+
+        self.assertEqual(result['source'], 'external')
+        self.assertEqual(result['sources'], ['external', 'db'])
+        self.assertEqual(result['as_of'], '2026-12-17T20:00:00')
+        self.assertEqual(result['freshness'], 'stale')
+
 
 if __name__ == '__main__':
     unittest.main()

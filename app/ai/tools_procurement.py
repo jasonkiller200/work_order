@@ -5,8 +5,70 @@
 """
 from app.ai.config import *  # noqa: F401,F403
 from app.ai.config import _get_cache_or_snapshot
-from app.models.database import User
+from app.models.database import Material, User
 from app.ai.prompts import _expand_bilingual_keywords
+
+
+ALLOCATED_SHORTAGE_URL = 'http://192.168.6.137:8000/requisitions/api/shortage_materials/'
+_allocated_shortage_cache_lock = threading.Lock()
+_allocated_shortage_cache_state = {
+    'ts': 0.0,
+    'data': None,
+    'as_of': None,
+}
+
+
+def _fetch_allocated_shortage_cached(ttl_sec: int = 60) -> dict:
+    """從領料系統取得已撥缺料；失敗時回傳最近一次成功快取。"""
+    now = time.time()
+    with _allocated_shortage_cache_lock:
+        if (
+            _allocated_shortage_cache_state['data'] is not None
+            and (now - _allocated_shortage_cache_state['ts']) < ttl_sec
+        ):
+            return {
+                'payload': _allocated_shortage_cache_state['data'],
+                'as_of': _allocated_shortage_cache_state['as_of'],
+                'freshness': 'fresh',
+                'stale': False,
+            }
+
+    try:
+        response = requests.get(ALLOCATED_SHORTAGE_URL, timeout=30)
+        response.raise_for_status()
+        payload = response.json()
+        as_of = get_taiwan_time().isoformat()
+        with _allocated_shortage_cache_lock:
+            _allocated_shortage_cache_state.update({
+                'ts': now,
+                'data': payload,
+                'as_of': as_of,
+            })
+        return {
+            'payload': payload,
+            'as_of': as_of,
+            'freshness': 'fresh',
+            'stale': False,
+        }
+    except Exception as e:
+        app_logger.warning(f'讀取已撥缺料外部 API 失敗: {e}')
+        with _allocated_shortage_cache_lock:
+            stale_data = _allocated_shortage_cache_state['data']
+            stale_as_of = _allocated_shortage_cache_state['as_of']
+        if stale_data is not None:
+            return {
+                'payload': stale_data,
+                'as_of': stale_as_of,
+                'freshness': 'stale',
+                'stale': True,
+                'warning': f'外部 API 目前無法連線，使用最近一次成功快取: {e}',
+            }
+        return {
+            'error': f'無法連線至領料系統: {e}',
+            'as_of': None,
+            'freshness': 'unknown',
+            'stale': False,
+        }
 
 
 def tool_get_shortage_summary(dashboard_type: str = 'main', buyer: str = None) -> dict:
@@ -625,6 +687,117 @@ def tool_get_open_purchase_orders(
         '未結採購單清單': results,
         'truncated': truncated,
         'complete': not truncated,
+    }
+
+
+def tool_get_allocated_shortage(
+    order_type: str = 'all',
+    search: str = '',
+    buyer: str = '',
+    page: int = 1,
+    per_page: int = 100,
+) -> dict:
+    """查詢領料系統已撥缺料（來源：external API + DB 採購人員）。"""
+    order_type = (order_type or 'all').strip().lower()
+    if order_type not in ('all', 'semi', 'finished'):
+        return {'error': 'order_type 必須為 all、semi 或 finished'}
+
+    try:
+        page = int(page)
+        per_page = int(per_page)
+    except (TypeError, ValueError):
+        return {'error': 'page 與 per_page 必須是整數'}
+
+    if page < 1 or per_page < 1 or per_page > 200:
+        return {'error': 'page 必須 >= 1；per_page 必須介於 1 到 200'}
+
+    fetch_state = _fetch_allocated_shortage_cached()
+    if fetch_state.get('error'):
+        return {
+            'error': fetch_state['error'],
+            'source': 'external',
+            'sources': ['external', 'db'],
+            'as_of': None,
+            'freshness': 'unknown',
+            'truncated': False,
+            'complete': False,
+            'error_code': 'external_error',
+        }
+
+    payload = fetch_state.get('payload') or {}
+    items = list(payload.get('shortage_materials') or [])
+
+    buyer_warning = ''
+    try:
+        buyer_id_to_name = {
+            b.id: b.full_name
+            for b in User.query.filter_by(role='buyer').all()
+        }
+        material_buyer_map = {}
+        for material in Material.query.filter(Material.buyer_id.isnot(None)).all():
+            if material.buyer_id and material.base_material_id:
+                material_buyer_map[material.base_material_id] = buyer_id_to_name.get(
+                    material.buyer_id,
+                    material.buyer_id,
+                )
+        for item in items:
+            material_number = str(item.get('material_number') or '')
+            base_id = material_number[:10]
+            item['buyer'] = material_buyer_map.get(base_id, '')
+    except Exception as e:
+        buyer_warning = f'採購人員資料庫查詢失敗: {e}'
+        app_logger.warning(buyer_warning)
+
+    search = (search or '').strip().upper()
+    buyer_kw = (buyer or '').strip().upper()
+    filtered = []
+    for item in items:
+        orders = [str(order) for order in (item.get('orders') or [])]
+        if order_type == 'finished':
+            orders = [order for order in orders if order.startswith('1')]
+        elif order_type == 'semi':
+            orders = [order for order in orders if not order.startswith('1')]
+        if order_type != 'all' and not orders:
+            continue
+
+        item_copy = dict(item)
+        item_copy['orders'] = orders
+        haystack = ' '.join([
+            str(item_copy.get('material_number') or ''),
+            str(item_copy.get('item_name') or ''),
+            str(item_copy.get('buyer') or ''),
+            *orders,
+        ]).upper()
+        if search and search not in haystack:
+            continue
+        if buyer_kw and buyer_kw not in str(item_copy.get('buyer') or '').upper():
+            continue
+        filtered.append(item_copy)
+
+    total = len(filtered)
+    start = (page - 1) * per_page
+    page_items = filtered[start:start + per_page]
+    truncated = start + len(page_items) < total
+
+    return {
+        '篩選條件': {
+            '缺料類型': order_type,
+            '關鍵字': (search or '').strip(),
+            '採購人員': (buyer or '').strip(),
+        },
+        '目前頁': page,
+        '每頁筆數': per_page,
+        '總頁數': (total + per_page - 1) // per_page if total else 0,
+        '總筆數': total,
+        '回傳筆數': len(page_items),
+        '已撥缺料清單': page_items,
+        'source': 'external',
+        'sources': ['external', 'db'],
+        'as_of': fetch_state.get('as_of'),
+        'freshness': fetch_state.get('freshness', 'unknown'),
+        'truncated': truncated,
+        'complete': not truncated,
+        'warning': fetch_state.get('warning') or buyer_warning or '',
     }
 
 

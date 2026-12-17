@@ -228,6 +228,42 @@ OPENAI_TOOLS_SCHEMA = [
     {
         'type': 'function',
         'function': {
+            'name': 'get_allocated_shortage',
+            'description': '查詢領料系統已撥缺料清單，支援成品／半品分類、工單關鍵字、採購人員及分頁。',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'order_type': {
+                        'type': 'string',
+                        'enum': ['all', 'semi', 'finished'],
+                        'description': "缺料類型：'all'=全部、'semi'=2/6開頭半品、'finished'=1開頭成品",
+                    },
+                    'search': {
+                        'type': 'string',
+                        'description': '選填，物料、品名、採購人員或關聯工單關鍵字',
+                    },
+                    'buyer': {
+                        'type': 'string',
+                        'description': '選填，採購人員姓名關鍵字',
+                    },
+                    'page': {
+                        'type': 'integer',
+                        'minimum': 1,
+                        'description': '頁碼，預設 1',
+                    },
+                    'per_page': {
+                        'type': 'integer',
+                        'minimum': 1,
+                        'maximum': 200,
+                        'description': '每頁筆數，預設 100，最多 200',
+                    },
+                },
+            },
+        },
+    },
+    {
+        'type': 'function',
+        'function': {
             'name': 'get_finished_work_order_requirements',
             'description': '查詢成品工單的基本資訊與組件物料需求，包含客戶、機型、訂單號、出貨日、廠別、需求量、庫存、缺料、需求日、採購人員與預計交期。',
             'parameters': {
@@ -354,6 +390,7 @@ BASE_SYSTEM_PROMPT_ZH = """你是哈特佛（Hartford / 協鴻工業）「生產
 5. 延遲定義：`預計到貨日 (expected_date) − 第一筆開始缺料的需求日 (demand_date)`；若無交期且有缺料則標示為「無交期」。
 6. 工具選用指引：
    - 詢問未結案採購單、採購單號、採購人員、供應商、未結數量、更新交期、分批交期或維護時間 → 呼叫 `get_open_purchase_orders`。
+   - 詢問領料系統已撥缺料、關聯工單、預計到貨日或採購人員 → 呼叫 `get_allocated_shortage`。
    - 詢問工單統計列表、成品／半品工單缺料筆數、廠別、客戶、出貨日或工單缺料明細 → 呼叫 `get_work_order_statistics` 或 `get_work_order_shortage_details`。
    - 詢問成品工單組件物料需求、可用庫存、組件缺料、需求日、採購人員或預計交期 → 呼叫 `get_finished_work_order_requirements`。
    - 詢問某張 9 碼工單（如 `100003884`）的規格、主軸、控制器、CTS、對應半品/成品工單，或該單狀態 → 呼叫 `get_order_specs`。
@@ -374,6 +411,7 @@ Please strictly follow this **Zero Hallucination & Strict Grounding Policy**:
 5. Delivery delay definition: `Expected Delivery Date − Earliest Shortage Demand Date`. If a shortage item has no expected delivery date, label it as "No Delivery Date".
 6. Tool Selection:
    - Open purchase orders, PO numbers, buyer, supplier, outstanding quantity, updated delivery date, delivery batches, or maintenance time → call `get_open_purchase_orders`.
+   - Allocated shortage from the requisition system, related orders, estimated arrival date, or buyer → call `get_allocated_shortage`.
    - Work order statistics, semi/finished shortage counts, factory, customer, shipment date, or work order shortage details → call `get_work_order_statistics` or `get_work_order_shortage_details`.
    - Finished work order component requirements, available stock, component shortages, demand dates, buyers, or delivery dates → call `get_finished_work_order_requirements`.
    - Specific 9-digit work order (e.g., `100003884`) specs, corresponding semi-finished/finished work orders, or status → call `get_order_specs`.
