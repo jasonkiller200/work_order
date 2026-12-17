@@ -12,6 +12,7 @@ from app.ai.tools_procurement import (
 )
 from app.ai.tools_order_mes import (
     tool_get_order_specs, tool_search_orders_by_spec, tool_query_mes_orders,
+    tool_get_work_order_statistics, tool_get_work_order_shortage_details,
 )
 from app.ai.cards import _deterministic_cards_text
 from app.ai.guards import (
@@ -31,6 +32,8 @@ TOOL_HANDLERS = {
     'tool_search_procurement': tool_search_procurement,
     'tool_get_open_purchase_orders': tool_get_open_purchase_orders,
     'tool_get_order_specs': tool_get_order_specs,
+    'tool_get_work_order_statistics': tool_get_work_order_statistics,
+    'tool_get_work_order_shortage_details': tool_get_work_order_shortage_details,
     'tool_search_orders_by_spec': tool_search_orders_by_spec,
     'tool_query_mes_orders': tool_query_mes_orders,
 }

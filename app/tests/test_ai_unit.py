@@ -395,9 +395,10 @@ check('I2 空清單 → 空', ac._aggregate_shortage_by_material([]) == [])
 print('J. 結構 smoke')
 check('J1 ai_bp 有 10 支路由', len(ac.ai_bp.deferred_functions) == 10)
 _j2_names = {t['function']['name'] for t in ac.OPENAI_TOOLS_SCHEMA}
-check('J2 OPENAI_TOOLS_SCHEMA 9 支 tool 齊全', _j2_names == {
+check('J2 OPENAI_TOOLS_SCHEMA 11 支 tool 齊全', _j2_names == {
     'get_shortage_summary', 'get_material_detail', 'get_two_week_list', 'get_inspection_list',
-    'search_procurement', 'get_open_purchase_orders', 'get_order_specs',
+    'search_procurement', 'get_open_purchase_orders',
+    'get_work_order_statistics', 'get_work_order_shortage_details', 'get_order_specs',
     'search_orders_by_spec', 'query_mes_orders'})
 _j2_desc = next(t['function']['description'] for t in ac.OPENAI_TOOLS_SCHEMA if t['function']['name'] == 'get_order_specs')
 check('J3 get_order_specs 描述含對應半品/成品工單（11/13）', '對應半品' in _j2_desc and '對應成品' in _j2_desc)

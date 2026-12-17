@@ -200,6 +200,118 @@ def tool_get_order_specs(order_id: str) -> dict:
     return result
 
 
+def tool_get_work_order_statistics(
+    order_type: str = 'semi',
+    search: str = '',
+    sort_by: str = '',
+    sort_order: str = 'asc',
+    factory: str = '',
+    page: int = 1,
+    per_page: int = 50,
+) -> dict:
+    """查詢半品／成品工單統計列表（來源：cache + 半品總表）。"""
+    order_type = (order_type or 'semi').strip().lower()
+    if order_type not in ('semi', 'finished'):
+        return {'error': 'order_type 必須為 semi 或 finished'}
+
+    try:
+        page = int(page)
+        per_page = int(per_page)
+    except (TypeError, ValueError):
+        return {'error': 'page 與 per_page 必須是整數'}
+
+    if page < 1 or per_page < 1 or per_page > 200:
+        return {'error': 'page 必須 >= 1；per_page 必須介於 1 到 200'}
+
+    sort_order = (sort_order or 'asc').strip().lower()
+    if sort_order not in ('asc', 'desc'):
+        return {'error': 'sort_order 必須為 asc 或 desc'}
+
+    if not sort_by:
+        sort_by = '生產開始' if order_type == 'finished' else '需求日期'
+
+    factory = (factory or '').strip()
+    if factory and order_type != 'finished':
+        return {'error': 'factory 篩選只適用成品工單'}
+    if factory not in ('', '一廠', '三廠'):
+        return {'error': 'factory 必須為 一廠、三廠 或空字串'}
+
+    from app.services.work_order_stats_service import WorkOrderStatsService
+
+    result = WorkOrderStatsService.get_work_order_statistics(
+        page=1,
+        per_page=10000,
+        search=(search or '').strip(),
+        sort_by=sort_by,
+        sort_order=sort_order,
+        order_type=order_type,
+    )
+    rows = result.get('data') or []
+    if factory:
+        rows = [row for row in rows if row.get('廠別') == factory]
+
+    total = len(rows)
+    total_pages = (total + per_page - 1) // per_page if total else 0
+    start = (page - 1) * per_page
+    page_rows = rows[start:start + per_page]
+    complete_source = result.get('total', 0) <= len(result.get('data') or [])
+    complete = complete_source and (start + len(page_rows) >= total)
+
+    return {
+        '篩選條件': {
+            '工單類型': order_type,
+            '關鍵字': (search or '').strip(),
+            '排序欄位': sort_by,
+            '排序方向': sort_order,
+            '廠別': factory,
+        },
+        '目前頁': page,
+        '每頁筆數': per_page,
+        '總頁數': total_pages,
+        '總筆數': total,
+        '回傳筆數': len(page_rows),
+        '工單統計清單': page_rows,
+        'truncated': not complete,
+        'complete': complete,
+    }
+
+
+def tool_get_work_order_shortage_details(
+    order_id: str,
+    order_type: str = 'semi',
+    filter_components: bool = False,
+) -> dict:
+    """查詢指定工單的缺料明細（來源：cache + DB 交期排程）。"""
+    oid = str(order_id or '').strip()
+    if not oid:
+        return {'error': '請提供工單號碼'}
+
+    order_type = (order_type or 'semi').strip().lower()
+    if order_type not in ('semi', 'finished'):
+        return {'error': 'order_type 必須為 semi 或 finished'}
+
+    from app.services.work_order_stats_service import WorkOrderStatsService
+
+    details = WorkOrderStatsService.get_order_shortage_details(
+        oid,
+        order_type=order_type,
+        filter_components=bool(filter_components),
+    )
+    shortage_count = len([
+        item for item in details
+        if item.get('是否缺料')
+    ])
+    return {
+        '工單號碼': oid,
+        '工單類型': order_type,
+        '缺料筆數': shortage_count,
+        '物料總筆數': len(details),
+        '缺料明細': details,
+        'truncated': False,
+        'complete': True,
+    }
+
+
 def tool_search_orders_by_spec(spec_keyword: str, value_keyword: str = None, exclude: bool = False) -> dict:
     """
     6. 反向/條件規格篩選（取代向量 RAG，直接於記憶體對 specs_map 結構化過濾）
