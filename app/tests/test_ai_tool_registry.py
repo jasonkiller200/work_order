@@ -1,4 +1,5 @@
 import unittest
+import os
 from unittest.mock import patch
 
 from app.ai.service import TOOL_DISPATCH, TOOL_HANDLERS
@@ -9,6 +10,7 @@ from app.ai.tool_registry import (
     build_tool_dispatch,
     get_vllm_tools_schema,
     is_admin_tool_allowed,
+    is_tool_allowed,
 )
 
 
@@ -75,6 +77,22 @@ class AiToolRegistryTests(unittest.TestCase):
         self.assertTrue(ADMIN_TOOL_NAMES.issubset(admin_names))
         self.assertTrue(is_admin_tool_allowed('get_users', True))
         self.assertFalse(is_admin_tool_allowed('get_users', False))
+
+    def test_tool_feature_flag_filters_schema_and_guard(self):
+        with patch.dict(
+            os.environ,
+            {'AI_TOOL_FLAGS': 'get_open_purchase_orders,get_allocated_shortage'},
+        ):
+            public_names = {
+                item['function']['name']
+                for item in get_vllm_tools_schema(is_admin=False)
+            }
+            self.assertEqual(
+                public_names,
+                {'get_open_purchase_orders', 'get_allocated_shortage'},
+            )
+            self.assertTrue(is_tool_allowed('get_open_purchase_orders', False))
+            self.assertFalse(is_tool_allowed('get_work_order_statistics', False))
 
     def test_dispatch_attaches_source_freshness_and_completeness(self):
         def handler(**kwargs):

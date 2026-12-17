@@ -159,6 +159,17 @@ CACHE_UPDATE_INTERVAL = 1800  # 30 分鐘
 ORDER_NOTE_CACHE_UPDATE_INTERVAL = 3600  # 60 分鐘
 ```
 
+### AI 工具灰度開關
+
+可透過 `AI_TOOL_FLAGS` 設定允許啟用的 vLLM 工具名稱，以逗號分隔：
+
+```powershell
+$env:AI_TOOL_FLAGS = "get_open_purchase_orders,get_allocated_shortage"
+```
+
+未設定時，所有公開工具與管理員工具（依登入角色）皆啟用。
+管理員工具仍會由伺服器端角色 allowlist 保護；關閉工具後，schema 與後端 guard 會同步拒絕呼叫。
+
 正式環境請預先設定 `SECRET_KEY` 環境變數，使用至少 32 位元的隨機字串。
 未設定時，系統會在每次啟動時產生隨機金鑰；此時重新啟動後既有 session 會失效。
 

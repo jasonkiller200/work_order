@@ -2,6 +2,7 @@
 """vLLM ToolSpec registry and dispatch builder."""
 
 from dataclasses import dataclass
+import os
 from typing import Any, Callable
 
 from app.ai.config import _get_cache_source_metadata
@@ -248,7 +249,7 @@ def get_vllm_tools_schema(is_admin: bool = False) -> list[dict]:
     return [
         spec.schema
         for spec in VLLM_TOOL_SPECS
-        if is_admin or not spec.admin
+        if (is_admin or not spec.admin) and is_tool_enabled(spec.name)
     ]
 
 
@@ -261,6 +262,26 @@ ADMIN_TOOL_NAMES = {
 
 def is_admin_tool_allowed(tool_name: str, is_admin: bool) -> bool:
     return tool_name not in ADMIN_TOOL_NAMES or bool(is_admin)
+
+
+def get_enabled_tool_names() -> set[str]:
+    """AI_TOOL_FLAGS 為逗號分隔 allowlist；未設定時全部工具啟用。"""
+    raw = os.environ.get('AI_TOOL_FLAGS', '').strip()
+    if not raw:
+        return {spec.name for spec in VLLM_TOOL_SPECS}
+    return {
+        name.strip()
+        for name in raw.split(',')
+        if name.strip()
+    }
+
+
+def is_tool_enabled(tool_name: str) -> bool:
+    return tool_name in get_enabled_tool_names()
+
+
+def is_tool_allowed(tool_name: str, is_admin: bool) -> bool:
+    return is_admin_tool_allowed(tool_name, is_admin) and is_tool_enabled(tool_name)
 
 
 def build_tool_dispatch(handler_map: dict[str, Callable[..., Any]]) -> dict[str, Callable]:

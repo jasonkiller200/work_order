@@ -26,7 +26,7 @@ from app.ai.tool_registry import (
     OPENAI_TOOLS_SCHEMA,
     build_tool_dispatch,
     get_vllm_tools_schema,
-    is_admin_tool_allowed,
+    is_tool_allowed,
 )
 from app.ai.tools_admin import (
     tool_get_component_requirements,
@@ -435,13 +435,13 @@ class AiController:
                 except Exception:
                     parsed_args = {}
 
-                if not is_admin_tool_allowed(fn_name, is_admin):
-                    app_logger.warning(f'管理員工具被非管理員請求攔截: {fn_name}')
+                if not is_tool_allowed(fn_name, is_admin):
+                    app_logger.warning(f'工具請求被權限或 feature flag攔截: {fn_name}')
                     messages.append({
                         'role': 'tool',
                         'tool_call_id': tc.get('id', f'call_{len(recorded_tool_calls)}'),
                         'name': fn_name,
-                        'content': json.dumps({'error': '此工具僅限管理員使用'}, ensure_ascii=False),
+                        'content': json.dumps({'error': '此工具目前未啟用或僅限管理員使用'}, ensure_ascii=False),
                     })
                     continue
 
