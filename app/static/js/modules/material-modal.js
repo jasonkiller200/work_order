@@ -1020,6 +1020,7 @@ function showOrderInfoPopup(orderId, event) {
                     <div style="line-height:1.8;">
                         <div>🏭 品名: <strong>${data.product_name || '-'}</strong></div>
                         <div>🔗 對應成品: <strong>${data.corresponding_finished || '-'}</strong></div>
+                        <div>👤 客戶: <strong>${data.customer || '-'}</strong></div>
                         <div>🖥️ 機型: <strong>${data.machine_type || '-'}</strong></div>
                         <div>📅 成品出貨日: <strong style="color: var(--color-warning, #ff9800);">${data.shipment_date || '-'}</strong></div>
                     </div>

@@ -1999,6 +1999,7 @@ def get_order_info(order_id):
         from app.services.work_order_stats_service import WorkOrderStatsService
         
         order_id = str(order_id).strip()
+        current_data = cache_manager.get_current_data()
         
         if order_id.startswith('2') or order_id.startswith('6'):
             # 半品工單 → 從半品總表查詢
@@ -2006,14 +2007,19 @@ def get_order_info(order_id):
             info = semi_map.get(order_id, {})
             
             if info:
+                corresponding_finished = info.get('對應成品', '')
+                order_summary_map = current_data.get('order_summary_map', {}) if current_data else {}
+                finished_info = order_summary_map.get(corresponding_finished, {})
+
                 return jsonify({
                     'found': True,
                     'type': 'semi',
                     'order_id': order_id,
                     'product_name': info.get('品名', ''),
-                    'corresponding_finished': info.get('對應成品', ''),
+                    'corresponding_finished': corresponding_finished,
                     'machine_type': info.get('機型', ''),
-                    'shipment_date': info.get('成品出貨日', '')
+                    'shipment_date': info.get('成品出貨日', ''),
+                    'customer': finished_info.get('下單客戶名稱', '')
                 })
             else:
                 return jsonify({
@@ -2025,7 +2031,6 @@ def get_order_info(order_id):
         
         elif order_id.startswith('1'):
             # 成品工單 → 從 order_summary_map 查詢
-            current_data = cache_manager.get_current_data()
             order_summary_map = current_data.get('order_summary_map', {}) if current_data else {}
             info = order_summary_map.get(order_id, {})
             
