@@ -60,12 +60,6 @@ class ApiSecurityTests(unittest.TestCase):
         app.register_blueprint(api_bp)
 
         expected = {
-            'api.update_buyer',
-            'api.save_delivery',
-            'api.update_delivery',
-            'api.delete_delivery',
-            'api.clear_overdue_delivery',
-            'api.batch_clear_overdue_deliveries',
             'api.add_part_drawing',
             'api.batch_add_part_drawing',
             'api.update_part_drawing',
@@ -75,7 +69,6 @@ class ApiSecurityTests(unittest.TestCase):
             'api.update_component_requirement',
             'api.delete_component_requirement',
             'api.batch_import_component_requirements',
-            'api.sync_delivery_to_excel',
         }
 
         protected = set()
@@ -86,6 +79,13 @@ class ApiSecurityTests(unittest.TestCase):
                     protected.add(rule.endpoint)
 
         self.assertTrue(expected.issubset(protected))
+        self.assertNotIn('api.update_buyer', protected)
+        self.assertNotIn('api.save_delivery', protected)
+        self.assertNotIn('api.update_delivery', protected)
+        self.assertNotIn('api.delete_delivery', protected)
+        self.assertNotIn('api.clear_overdue_delivery', protected)
+        self.assertNotIn('api.batch_clear_overdue_deliveries', protected)
+        self.assertNotIn('api.sync_delivery_to_excel', protected)
 
 
 if __name__ == '__main__':

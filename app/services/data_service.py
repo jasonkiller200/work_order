@@ -155,8 +155,9 @@ class DataService:
             material['is_all_shortage'] = has_shortage
             material['is_sufficient'] = not has_shortage
             
-            # 4. 無交期項目 (has_shortage 且沒有 delivery_date)
-            material['no_delivery'] = has_shortage and not delivery_date
+            # 4. 無交期項目（總需求 > 未限制庫存 + 品檢中，且沒有 delivery_date）
+            current_shortage = float(material.get('current_shortage', 0) or 0)
+            material['no_delivery'] = current_shortage > 0 and not delivery_date
             
             # 5. 品檢中狀態
             material['is_in_inspection'] = float(material.get('inspection_stock', 0) or 0) > 0
